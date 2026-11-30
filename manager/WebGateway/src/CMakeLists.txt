@@ -1,18 +1,19 @@
 # The page's files are compiled into the library, so the program needs nothing installed beside it. EmbedPage.cmake
 # writes every file of the page folder into PageFiles.cpp as arrays of bytes, at build time and again whenever one
 # of them changes. A file added to the folder is picked up when CMake runs again, which the glob makes happen.
+# Göz's mark is the GUI's own goz.svg, so the page's icon cannot drift from it; it is served as /goz.svg.
 set(page_dir ${CMAKE_CURRENT_SOURCE_DIR}/../page)
+set(mark_path ${PROJECT_SOURCE_DIR}/../gui/goz.svg)
+if(NOT EXISTS ${mark_path})
+    message(FATAL_ERROR "${mark_path} is missing: the web page shows Göz's mark from the gui folder beside manager.")
+endif()
 file(GLOB page_paths CONFIGURE_DEPENDS ${page_dir}/*)
-set(page_files "")
-foreach(page_path IN LISTS page_paths)
-    get_filename_component(page_file ${page_path} NAME)
-    list(APPEND page_files ${page_file})
-endforeach()
-list(JOIN page_files "|" page_names)
+list(APPEND page_paths ${mark_path})
+list(JOIN page_paths "|" page_path_list)
 set(page_source ${CMAKE_CURRENT_BINARY_DIR}/PageFiles.cpp)
 add_custom_command(
     OUTPUT ${page_source}
-    COMMAND ${CMAKE_COMMAND} -DPAGE_DIR=${page_dir} -DFILES=${page_names} -DOUTPUT=${page_source}
+    COMMAND ${CMAKE_COMMAND} -DFILES=${page_path_list} -DOUTPUT=${page_source}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/EmbedPage.cmake
     DEPENDS ${page_paths} ${CMAKE_CURRENT_SOURCE_DIR}/EmbedPage.cmake
     COMMENT "Compiling the page's files into PageFiles.cpp"

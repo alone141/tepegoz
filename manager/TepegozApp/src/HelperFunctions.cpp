@@ -31,6 +31,24 @@ Tepegoz:
   # reaches the port. The port has no authentication and the manager runs as root, so whoever can send to it can
   # make the manager run any program. Read at start-up only. DEFAULT: false
   RemoteRegistration: false
+  # The web page: the services in a browser, with their graphs and logs, as the Goz GUI shows them. The manager
+  # runs it as a child process ("tepegoz web"), as the account nobody when the manager runs as root, and starts it
+  # again if it fails. It asks for a name, not a password: whoever reaches the port can see the services and their
+  # logs, start, stop and restart them, and record logs; registering follows RemoteRegistration. Read at start-up.
+  Web:
+    # OPTIONAL: false: no web page. DEFAULT: true
+    Enabled: true
+    # OPTIONAL: the address the page is served on: 0.0.0.0 for every one, 127.0.0.1 for this machine only.
+    # DEFAULT: 0.0.0.0
+    Listen: 0.0.0.0
+    # OPTIONAL: DEFAULT: 6672
+    Port: 6672
+    # OPTIONAL: more names browsers reach this machine by, such as its full DNS name. Its own name and addresses
+    # are always accepted; a request that names another host is refused. DEFAULT: none
+    Hosts: []
+    # OPTIONAL: the folder recordings of logs go into, given to the account the page runs as. "" turns recording
+    # off. DEFAULT: /var/lib/tepegoz/records
+    Records: /var/lib/tepegoz/records
 
 # One entry per service, started in dependency order. Any number of services can be listed.
 # Each MUST have a ProcessName and an ExecutablePath; every other key is optional.
@@ -198,7 +216,8 @@ void PrintHelp(const cxxopts::Options& options)
         << "             restart, registering services, and who did what. --port N serves it on another\n"
         << "             port; --listen 0.0.0.0 to other machines too, with --host NAME for a name of this\n"
         << "             machine the browsers use. The page asks for a name, not a password. --records DIR\n"
-        << "             lets the page record logs into DIR on this machine and download them\n"
+        << "             lets the page record logs into DIR on this machine and download them. The manager\n"
+        << "             runs it by itself, on every address, as Tepegoz: Web in its configuration says\n"
         << "\n"
         << "Registering services (the running manager writes each one to a file in services.d):\n"
         << "  add NAME EXECUTABLE [ARG...]  Register a service and start it. Words of the program that start\n"

@@ -28,7 +28,8 @@ How Tepegöz, the process manager, and its monitor GUI, Göz, are built, and how
  └───────────────┘ └───────────────┘
 ```
 
-The manager is a single process that runs the services as its children. All communication goes over ZeroMQ.
+The manager is a single process that runs the services, and the web page, as its children. All communication
+between them goes over ZeroMQ; browsers speak HTTP to the page.
 - **The broker (port 5557):** relays commands from the command line and the GUI to the supervision loop, and
   heartbeats from the services.
 - **Health reports (port 6667):** the supervision loop publishes the state of every service every 500 ms, and at
@@ -37,6 +38,10 @@ The manager is a single process that runs the services as its children. All comm
   for the GUI, which may be on another machine.
 - **Service registry (port 6671):** registers, changes and removes services on request, by writing their files in
   `services.d` and reloading. It listens on this machine only unless `RemoteRegistration: true`.
+- **The web page (port 6672):** the manager runs its own binary again as `tepegoz web`, a child process (not a
+  service), as the account `nobody` when the manager is root, and starts it again when it fails. It serves Göz's
+  views to a browser on every address, and talks to the manager through the ports above on 127.0.0.1 (see
+  [GOZ_WEB_DESIGN.md](GOZ_WEB_DESIGN.md)). `Tepegoz: Web` in the configuration moves it or turns it off.
 
 ## Repository layout
 
@@ -58,6 +63,10 @@ The manager is a single process that runs the services as its children. All comm
 | `manager/Logger/` | Logging to the console, the journal and rotating files. |
 | `manager/GpuMonitor/` | GPU sampling through NVML, loaded at run time. |
 | `manager/JournalServer/` | Answers journal reads for a remote GUI. |
+| `manager/JournalClient/` | The journal server's requests and the parsing of their answers, for the web page. |
+| `manager/BrokerStatus/` | Follows the broker's status and events on 6669, with message rates, for the web page. |
+| `manager/WebGateway/` | `tepegoz web`: the HTTP server (cpp-httplib, in `HttpServer.cpp` only), one area of requests per view, and the page's files in `page/`, compiled into the program with Göz's `gui/goz.svg`. |
+| `manager/WebChild/` | The manager's side of the web page: its `Tepegoz: Web` settings, and the child process that runs `tepegoz web`, started again when it fails. |
 | `manager/TestServices/` | Test programs, scenario configurations and the scenario driver. |
 | `manager/packaging/` | What `cmake --install` sets up besides the programs. |
 | `manager/third_party/` | libzmq, cppzmq, cxxopts, fkYAML and GoogleTest, unchanged upstream releases. |
@@ -84,6 +93,7 @@ the original modules (`TepegozApp`, `Tepegoz`, `Process`) apart from the newer o
 | supervision | `Tepegoz::Run`: the loop below | DEALER `BPM` → 5557, PUB `*:6667`, ROUTER `127.0.0.1:6671` (`*:6671` with `RemoteRegistration: true`) |
 | GPU monitor | Samples NVML every second; a call stuck for 2 s is left behind | — |
 | journal server | Answers journal reads, running `journalctl` or `systemctl` for each, and lists the services' cgroups | ROUTER `*:6670` |
+| web page watcher | `WebChild::Watch`: forks and execs `tepegoz web`, waits for it, and starts it again after 1 s, doubling to 30 s while it keeps failing. A page ended with exit code 0, which only SIGINT or SIGTERM from outside gives, is left stopped. | — (the child listens on 6672) |
 
 libzmq adds its own I/O threads. SIGINT and SIGTERM are blocked in every thread, so only the signal thread
 receives them; services start with no signal blocked.
@@ -106,7 +116,11 @@ receives them; services start with no signal blocked.
    checked. A cycle ends the start-up.
 7. **Broker:** bound on 5557, with its status publisher on 6669. A failed bind ends the start-up before any
    service starts.
-8. **Threads:** the signal, broker and supervision threads start. The supervision thread starts the GPU monitor
+8. **Web page:** unless `Tepegoz: Web: Enabled: false`, the page watcher starts `tepegoz web` from
+   `/proc/self/exe`. As root, the manager first makes the records folder and gives it to `nobody`, and the child
+   drops to `nobody` before exec. The child gets a process group of its own, so a Ctrl+C in the terminal reaches
+   only the manager, and `PR_SET_PDEATHSIG`, so it ends if the manager is killed.
+9. **Threads:** the signal, broker and supervision threads start. The supervision thread starts the GPU monitor
    and the journal server.
 
 ### The supervision loop
@@ -145,7 +159,8 @@ Each service is reaped with
 1. **Stopping the services:** a signal (or a broker failure) asks the loop to stop, and the loop ends.
 2. **Waiting for them:** the supervision thread then sends every service SIGTERM at once and waits for all of
    them, escalating as usual. Nothing is published on 6667, and no command is taken, during this wait.
-3. **Ending the process:** the supervision thread returns. Main closes the manager, logs, and ends the process
+3. **Ending the process:** the supervision thread returns. Main stops the web page (SIGTERM to its group, SIGKILL
+   after 5 s), so the page shows the services stopping until the end. Then it closes the manager, logs, and ends the process
    with `_Exit(0)`, without unwinding the broker and signal threads, which have no way to stop. The exit code is
    0 after a broker failure too.
 

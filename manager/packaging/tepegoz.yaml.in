@@ -12,5 +12,11 @@ Tepegoz:
   LogLevel: Info
   # true lets any machine that reaches port 6671 register services, which the manager runs as root.
   RemoteRegistration: false
+  # The web page, at http://THIS-MACHINE:6672/ from any machine that reaches the port. It asks for a name, not a
+  # password. Enabled: false turns it off; Listen: 127.0.0.1 keeps it to this machine.
+  Web:
+    Enabled: true
+    Listen: 0.0.0.0
+    Port: 6672
 
 Services: []

@@ -24,4 +24,6 @@ target_compile_definitions(Tepegoz
 		TEPEGOZ_VERSION_PATCH=${PROJECT_VERSION_PATCH}
 )
 target_link_libraries(Tepegoz PUBLIC Process cppzmq-static config_section config_source logger service_registry)
+# TepegozParams holds the settings of the web page, which the manager runs as a child process.
+target_link_libraries(Tepegoz PUBLIC web_child)
 target_link_libraries(Tepegoz PRIVATE gpu_monitor journal_server reload_plan)

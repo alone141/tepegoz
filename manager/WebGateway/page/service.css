@@ -48,9 +48,9 @@
 }
 
 .service-tile {
-    background: var(--panel);
+    background: var(--tile);
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: 4px;
     min-width: 0;
     padding: 6px 12px 8px;
 }
@@ -146,9 +146,9 @@
 }
 
 .service-chart {
-    background: var(--panel);
+    background: var(--page);
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: 4px;
     box-sizing: border-box;
     display: block;
     height: 220px;

@@ -338,6 +338,24 @@ TEST(WebGatewayTest, ServesThePageAndItsFiles)
     EXPECT_EQ(style->get_header_value("Content-Type"), "text/css; charset=utf-8");
 }
 
+TEST(WebGatewayTest, ServesGozMarkFromTheGui)
+{
+    web_gateway::WebGateway gateway{SettingsFor(no_manager)};
+    ASSERT_EQ(gateway.Start(), web_gateway::StartCode::Ok);
+    httplib::Client client{loopback, gateway.Port()};
+
+    const httplib::Result mark = client.Get("/goz.svg");
+    ASSERT_TRUE(mark);
+    EXPECT_EQ(mark->status, ok);
+    EXPECT_EQ(mark->get_header_value("Content-Type"), "image/svg+xml");
+    EXPECT_TRUE(Holds(mark->body, "<title>Göz</title>"));
+
+    const httplib::Result page = client.Get("/");
+    ASSERT_TRUE(page);
+    EXPECT_TRUE(Holds(page->body, "<link rel=\"icon\" type=\"image/svg+xml\" href=\"goz.svg\">"));
+    EXPECT_TRUE(Holds(page->body, "<img class=\"mark\" src=\"goz.svg\""));
+}
+
 TEST(WebGatewayTest, UnknownPathIsNotFound)
 {
     web_gateway::WebGateway gateway{SettingsFor(no_manager)};

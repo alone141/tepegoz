@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tepegöz</title>
+<link rel="icon" type="image/svg+xml" href="goz.svg">
 <link rel="stylesheet" href="goz.css">
 <link rel="stylesheet" href="service.css">
 <link rel="stylesheet" href="logs.css">
@@ -12,20 +13,25 @@
 <link rel="stylesheet" href="registry.css">
 </head>
 <body>
-<header class="top">
-    <div class="title">
-        <h1>Tepegöz</h1>
-        <p id="summary" class="summary">Waiting for the first report</p>
-    </div>
-    <div class="user" id="user" hidden>
-        <span class="user-label">You are</span>
-        <span id="user-name" class="user-name"></span>
-        <button type="button" id="user-change" class="link">Change</button>
-    </div>
-</header>
-<nav id="views" class="views" aria-label="Views"></nav>
-<p id="notice" class="notice" role="status" hidden></p>
-<main id="main"></main>
+<div class="bar">
+    <header class="top">
+        <img class="mark" src="goz.svg" alt="" width="32" height="32">
+        <div class="title">
+            <h1>Tepegöz</h1>
+            <p id="summary" class="summary">Waiting for the first report</p>
+        </div>
+        <div class="user" id="user" hidden>
+            <span class="user-label">You are</span>
+            <span id="user-name" class="user-name"></span>
+            <button type="button" id="user-change" class="link">Change</button>
+        </div>
+    </header>
+    <nav id="views" class="views" aria-label="Views"></nav>
+</div>
+<div class="content">
+    <p id="notice" class="notice" role="status" hidden></p>
+    <main id="main"></main>
+</div>
 <div id="name-box" class="overlay" hidden>
     <form id="name-form" class="name-form" novalidate>
         <h2>Who is this?</h2>

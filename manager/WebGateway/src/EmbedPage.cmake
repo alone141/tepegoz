@@ -1,16 +1,17 @@
-# Writes OUTPUT, a C++ source that holds each of FILES (names in PAGE_DIR, separated by '|') as an array of bytes.
-# Run at build time with cmake -P, so a changed page file is compiled in again.
+# Writes OUTPUT, a C++ source that holds each of FILES (full paths, separated by '|') as an array of bytes, under
+# its file name. Run at build time with cmake -P, so a changed page file is compiled in again.
 
-string(REPLACE "|" ";" names "${FILES}")
+string(REPLACE "|" ";" paths "${FILES}")
 
 set(arrays "")
 set(entries "")
 set(index 0)
-foreach(name IN LISTS names)
-    file(READ "${PAGE_DIR}/${name}" hex HEX)
+foreach(path IN LISTS paths)
+    get_filename_component(name "${path}" NAME)
+    file(READ "${path}" hex HEX)
     string(LENGTH "${hex}" hex_length)
     if(hex_length EQUAL 0)
-        message(FATAL_ERROR "${PAGE_DIR}/${name} is empty: an empty file cannot be compiled in.")
+        message(FATAL_ERROR "${path} is empty: an empty file cannot be compiled in.")
     endif()
     # 24 bytes a line: a line break after every 48 hex digits, then each pair of digits becomes one byte.
     string(REGEX REPLACE "(................................................)" "\\1\n    " hex "${hex}")

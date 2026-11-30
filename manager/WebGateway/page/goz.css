@@ -1,39 +1,35 @@
-/* Written for Firefox 75, the browser Ubuntu 20.04 was released with: nothing newer than that is used. */
+/* Written for Firefox 75, the browser Ubuntu 20.04 was released with: nothing newer than that is used.
+   The page has Göz's look: its dark theme in every browser, whatever the system's light or dark setting. The colours
+   are Göz's own (gui/process_views.py and gui/goz.py), so the page and the desktop GUI look the same. */
 
+/* color-scheme and accent-color are newer than Firefox 75, which ignores them; newer browsers then draw their
+   scrollbars, check boxes and lists dark and in the accent. */
 :root {
-    --page: #f6f7f9;
-    --panel: #ffffff;
-    --text: #1c2026;
-    --dim: #5d6672;
-    --line: #dfe3e8;
-    --accent: #0b5cad;
+    accent-color: #3a7bd5;
+    color-scheme: dark;
+    --page: #1e1e1e;
+    --bar: #242424;
+    --panel: #242424;
+    --tile: #2a2a2a;
+    --hover: #292929;
+    --pressed: #2f2f2f;
+    --field: #1a1a1a;
+    --text: #dddddd;
+    --dim: #aaaaaa;
+    --muted: #888888;
+    --line: #333333;
+    --control-line: #444444;
+    --accent: #3a7bd5;
     --accent-text: #ffffff;
-    --running: #1a7f37;
-    --starting: #9a6700;
-    --unhealthy: #cf222e;
-    --stopped: #6e7781;
-    --unknown: #8250df;
-    --notice-back: #fff1f0;
-    --shade: rgba(20, 24, 30, 0.45);
-}
-
-@media (prefers-color-scheme: dark) {
-    :root {
-        --page: #14171c;
-        --panel: #1c2128;
-        --text: #e3e7ec;
-        --dim: #9aa4b1;
-        --line: #2f3742;
-        --accent: #4c9be8;
-        --accent-text: #0d1117;
-        --running: #3fb950;
-        --starting: #d29922;
-        --unhealthy: #ff7b72;
-        --stopped: #8b949e;
-        --unknown: #bc8cff;
-        --notice-back: #3a1d1d;
-        --shade: rgba(0, 0, 0, 0.6);
-    }
+    --running: #4caf50;
+    --starting: #ff9800;
+    --unhealthy: #f44336;
+    --stopped: #9e9e9e;
+    /* Göz's purple is lightened here: the page writes the state as coloured text, which Göz's #9c27b0 is too dark
+       for on this ground. */
+    --unknown: #bc8cff;
+    --notice-back: #3a1f1f;
+    --shade: rgba(0, 0, 0, 0.6);
 }
 
 /* A hidden element stays hidden whatever display its class gives it. */
@@ -48,39 +44,82 @@ html {
 }
 
 body {
-    margin: 0 auto;
-    max-width: 1180px;
-    padding: 20px 16px 48px;
+    margin: 0;
 }
 
 button {
     font: inherit;
 }
 
+/* A text field takes Göz's look, with the accent on its border while it has the focus. The html in front lets this
+   win over the views' own field rules. */
+html input:focus,
+html select:focus,
+html textarea:focus {
+    border-color: var(--accent);
+    outline: none;
+}
+
+/* The header and the tabs sit on a bar across the whole window, as Göz's title bar; the bar's contents and the
+   views below line up in a column of at most 1180 px. */
+.bar {
+    background: var(--bar);
+    border-bottom: 1px solid var(--line);
+}
+
+.top,
+.views,
+.content {
+    box-sizing: border-box;
+    margin: 0 auto;
+    max-width: 1180px;
+    padding-left: 16px;
+    padding-right: 16px;
+}
+
+.content {
+    padding-bottom: 48px;
+    padding-top: 16px;
+}
+
 .top {
-    align-items: flex-start;
+    align-items: center;
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 24px;
-    justify-content: space-between;
+    gap: 8px 14px;
+    padding-bottom: 6px;
+    padding-top: 12px;
+}
+
+.mark {
+    display: block;
+    flex: none;
+    height: 32px;
+    width: 32px;
+}
+
+.title {
+    flex: 1;
+    min-width: 0;
 }
 
 h1 {
-    font-size: 22px;
+    font-size: 18px;
     font-weight: 600;
-    margin: 0 0 2px;
+    margin: 0;
 }
 
 .summary {
     color: var(--dim);
+    font-size: 13px;
     margin: 0;
 }
 
 .user {
     align-items: baseline;
     display: flex;
+    font-size: 14px;
     gap: 6px;
-    margin-top: 4px;
 }
 
 .user-label {
@@ -100,11 +139,11 @@ button.link {
     text-decoration: underline;
 }
 
+/* On a narrow window the tabs wrap onto a second row instead of running off the bar. */
 .views {
-    border-bottom: 1px solid var(--line);
     display: flex;
-    gap: 4px;
-    margin: 16px 0;
+    flex-wrap: wrap;
+    gap: 0 2px;
 }
 
 .views button {
@@ -114,8 +153,12 @@ button.link {
     color: var(--dim);
     cursor: pointer;
     font-weight: 600;
-    margin-bottom: -1px;
     padding: 8px 12px;
+    white-space: nowrap;
+}
+
+.views button:hover {
+    color: var(--text);
 }
 
 .views button.current {
@@ -135,7 +178,7 @@ button.link {
 .scroll {
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: 4px;
     overflow-x: auto;
 }
 
@@ -154,7 +197,7 @@ td {
 
 th {
     border-bottom: 1px solid var(--line);
-    color: var(--dim);
+    color: var(--muted);
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.04em;
@@ -163,6 +206,11 @@ th {
 
 tbody tr + tr td {
     border-top: 1px solid var(--line);
+}
+
+/* A service's row lights up under the pointer, as in Göz's list. */
+.services tbody tr:hover td {
+    background: var(--hover);
 }
 
 .number {
@@ -224,9 +272,9 @@ tbody tr + tr td {
 }
 
 button.small {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 4px;
+    background: transparent;
+    border: 1px solid var(--control-line);
+    border-radius: 3px;
     color: var(--text);
     cursor: pointer;
     font-size: 13px;
@@ -235,6 +283,7 @@ button.small {
 }
 
 button.small:hover:not(:disabled) {
+    background: var(--pressed);
     border-color: var(--accent);
 }
 
@@ -278,8 +327,8 @@ button.small:disabled {
 
 .name-form {
     background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 8px;
+    border: 1px solid var(--control-line);
+    border-radius: 6px;
     box-sizing: border-box;
     max-width: 420px;
     padding: 20px 22px;
@@ -303,9 +352,9 @@ button.small:disabled {
 }
 
 .name-form input {
-    background: var(--page);
-    border: 1px solid var(--line);
-    border-radius: 4px;
+    background: var(--field);
+    border: 1px solid var(--control-line);
+    border-radius: 3px;
     box-sizing: border-box;
     color: var(--text);
     font: inherit;
@@ -327,7 +376,7 @@ button.small:disabled {
 
 button.primary,
 button.secondary {
-    border-radius: 4px;
+    border-radius: 3px;
     cursor: pointer;
     padding: 6px 14px;
 }
@@ -336,10 +385,19 @@ button.primary {
     background: var(--accent);
     border: 1px solid var(--accent);
     color: var(--accent-text);
+    font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+    filter: brightness(1.12);
 }
 
 button.secondary {
     background: none;
-    border: 1px solid var(--line);
+    border: 1px solid var(--control-line);
     color: var(--text);
+}
+
+button.secondary:hover:not(:disabled) {
+    background: var(--pressed);
 }

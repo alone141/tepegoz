@@ -132,6 +132,7 @@ bool TepegozApp::InitializeManager(const config_source::LoadedConfig& loaded)
     config->source = config_source::ConfigSource{loaded.mainFile};
     config->origins = loaded.origins;
     logger::Logger::Instance().SetMinimum(config->logLevel);
+    webSettings = config->web;
     try
     {
         manager = std::make_unique<Tepegoz>(std::move(config));
@@ -144,6 +145,11 @@ bool TepegozApp::InitializeManager(const config_source::LoadedConfig& loaded)
     }
     auto cycleDetected = !manager->StartUp();
     return !cycleDetected;
+}
+
+const web_child::WebSettings& TepegozApp::Web() const
+{
+    return webSettings;
 }
 
 void TepegozApp::InitializeLogger()

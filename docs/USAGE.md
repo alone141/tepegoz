@@ -258,6 +258,17 @@ Services:
 | `Mode` | `Auto`, `Manual`, `Inherit` | `Inherit` | The `WorkMode` of every service that sets none. `Inherit`: such services are Manual. |
 | `LogLevel` | `Verbose`, `Debug`, `Info`, `Warning`, `Error` | `Debug` | Lowest level that is logged. `Verbose` adds every message the broker forwards. |
 | `RemoteRegistration` | `true`, `false` | `false` | Where services can be registered from through port 6671: `false`, this machine only; `true`, any machine that reaches the port. Read at startup only. See [Registering services through the manager](#registering-services-through-the-manager). |
+| `Web` | a mapping, below | on | The [web page](#web-page) the manager runs. Read at startup only. |
+
+`Web` holds:
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `Enabled` | `true`, `false` | `true` | `false`: the manager runs no web page. |
+| `Listen` | an address of the machine | `0.0.0.0` | Where the page is served: `0.0.0.0` on every address, `127.0.0.1` on this machine only. |
+| `Port` | 1 to 65535 | `6672` | The page's port. |
+| `Hosts` | a list of names | none | More names browsers reach the machine by, such as its full DNS name. Its own name and addresses are always accepted; a request that names another host is refused, against DNS rebinding. |
+| `Records` | a folder, or `""` | `/var/lib/tepegoz/records` | Where recordings of logs go, a folder for each. The manager makes it and gives it to the page's account. `""` turns recording off. |
 
 ### `Services`
 
@@ -805,6 +816,29 @@ python3 gui/mock_publisher.py
 python3 gui/goz.py
 ```
 
+## Web page
+
+The manager serves Göz's views to a browser: open `http://MACHINE:6672/` from any machine that reaches it, where
+MACHINE is the manager's machine's name or address. Nothing needs to be installed on the machine with the
+browser.
+
+- **Views:** the table of services with Start, Stop and Restart; a service's tiles and graphs over the last 1, 5
+  or 15 minutes; logs; the network manager; the service registry's dialog; recording logs; and Activity, which
+  lists everything done through the page.
+- **A name, not a password.** The page asks who you are, and records the name with every action, in Activity and
+  in the manager's log ("Action by NAME from ADDRESS: ..."). The name is not checked. Whoever reaches the port can
+  see the services and their logs, start, stop and restart them, and record logs. Registering, changing or
+  removing a service from another machine works only with `RemoteRegistration: true`.
+- **Recording logs** writes the chosen journals into `Records` on the manager's machine, a folder per recording,
+  until it is stopped or reaches 1 GiB. The page lists the recordings and downloads their files; nothing is
+  deleted through it.
+- **How it runs:** the manager runs its own binary again as `tepegoz web`, as the account `nobody` when the
+  manager runs as root, and starts it again when it fails. A fault in the page stops only the page. It stops
+  with the manager. Its lines go to the manager's output, so under systemd to the manager's journal.
+- **Moving it or turning it off:** the `Web` keys of [`Tepegoz`](#tepegoz). `tepegoz web` can also be run by hand,
+  by default on 127.0.0.1 only: see `tepegoz --help`.
+- **Plain HTTP:** names and everything the page shows cross the network unencrypted.
+
 ## Ports and network access
 
 | Port | Direction | Used by | Content |
@@ -814,11 +848,12 @@ python3 gui/goz.py
 | 6669 | Clients subscribe | GUI | Broker status every second, and broker events (JSON) |
 | 6670 | Clients connect to the manager | GUI | Journal server |
 | 6671 | Clients connect to the manager | The command line, the GUI, `tpz_request` | Service registry: registers, changes and removes services. 127.0.0.1 only, unless `RemoteRegistration: true` |
+| 6672 | Browsers connect to the page | Any browser | The [web page](#web-page) (HTTP), served by the manager's child `tepegoz web`. Every interface unless `Web: Listen` says otherwise |
 
 The manager listens on every interface, except on 6671, which listens on 127.0.0.1 unless `RemoteRegistration:
 true`. There is no authentication: anyone who can reach these ports can read the logs and send commands, and
 anyone who can reach 6671 can make the manager run any program as root. Keep them behind a firewall that admits
-only the machines that run the GUI.
+only the machines that run the GUI or a browser.
 
 The ports are fixed in the code, so two managers cannot run on one machine. Stop the installed service before
 starting another manager by hand.

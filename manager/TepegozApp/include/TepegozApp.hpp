@@ -1,6 +1,7 @@
 #pragma once
 #include "ITepegoz.hpp"
 #include "TepegozCommands.hpp"
+#include "WebChild.hpp"
 
 #include <memory>
 #include <string>
@@ -34,12 +35,19 @@ public:
 
     static bool ValidateConfig(std::string config); // true when no problem was found
     static void PrintDependencyGraph(std::string config);
+
+    /**
+     * @brief Return the Tepegoz: Web section the manager started with.
+     * @return The settings of the web page, as read by StartUp.
+     */
+    const web_child::WebSettings& Web() const;
 private:
     static void InitializeLogger();
     bool InitializeManager(const config_source::LoadedConfig& loaded);
     static void PrintErrors(const std::vector<std::string>& errList);
 
     std::unique_ptr<ITepegoz> manager;
+    web_child::WebSettings webSettings;
 };
 
 } // namespace tepegoz

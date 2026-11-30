@@ -59,9 +59,9 @@
 }
 
 .service-form select {
-    background: var(--page);
-    border: 1px solid var(--line);
-    border-radius: 4px;
+    background: var(--field);
+    border: 1px solid var(--control-line);
+    border-radius: 3px;
     box-sizing: border-box;
     color: var(--text);
     font: inherit;
@@ -149,7 +149,7 @@
 }
 
 .service-form pre {
-    background: var(--page);
+    background: var(--field);
     border: 1px solid var(--line);
     border-radius: 4px;
     font: 13px/1.4 ui-monospace, "DejaVu Sans Mono", "Ubuntu Mono", Menlo, Consolas, monospace;

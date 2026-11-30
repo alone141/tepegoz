@@ -223,9 +223,32 @@ through the page (only the dry run); a change from another machine.
 
 **Left:**
 
-- **The systemd unit for `tepegoz web`, and its install.** These wait for decision 2: how its account is made.
-- **`docs/USAGE.md`:** a section for the page.
 - **Step 6:** an identity of the gateway's own, and the manager's ports closed to the network.
+
+## Run by the manager
+
+Done on 2026-11-30, at your word: "once the tepegoz binary is run, all of this should be accessible anywhere".
+Of three ways (a child process, inside the manager, a systemd unit beside it), you chose the child process, as
+`nobody`.
+
+- **The manager starts the page by itself** (`manager/WebChild`), once its broker is bound: its own binary again,
+  from `/proc/self/exe`, as `tepegoz web --listen 0.0.0.0 --port 6672 --records /var/lib/tepegoz/records`.
+- **As `nobody`** when the manager is root. The manager first makes the records folder and gives it to `nobody`.
+  When the manager is not root, as in tests, the page runs as the same user, and a records folder it cannot make
+  turns recording off with a warning.
+- **Started again when it fails,** after 1 s, doubling to 30 s while it keeps failing, as when another program
+  holds the port. A page ended with exit code 0 was stopped from outside, by SIGINT or SIGTERM, and is left
+  stopped until the manager starts again.
+- **Stopped with the manager,** after the services, so it shows them stopping. It has a process group of its own,
+  so a Ctrl+C in the terminal reaches only the manager, and `PR_SET_PDEATHSIG`, so it ends if the manager is
+  killed.
+- **Settings:** `Tepegoz: Web` with `Enabled`, `Listen`, `Port`, `Hosts` and `Records`, read at start-up.
+- **No systemd unit of its own** is needed any more, and the account question of decision 2 is settled.
+
+**Checked** in WSL1: 16 tests of `WebChild` and two of the manager's; the real manager with the test services
+brought up the page on every address, answering on the machine's name and address, as a child in a group of its
+own. After a SIGKILL it was back within 1 s. When the manager stopped, no page was left. **Not checked:** the
+manager as root, so the change to `nobody` and the folder given to it (WSL1 here runs without root); systemd.
 
 ## What Göz does today, and where each part would go
 
@@ -360,6 +383,13 @@ I would start with plain HTTP and decide on TLS together with closing the ports.
   (`StatusTable`). Less JavaScript means less code without tests.
 - **The mark and the name** are yours to choose, as before. Reusing `goz.svg` and the name Göz is the obvious
   starting point, not a decision.
+- **The look, decided on 2026-11-30:** Göz's own dark theme in every browser, whatever the system's light or dark
+  setting, picked from three mock-ups (the earlier light-and-dark palette, Göz's dark theme, and a tidied light and
+  dark). Its colours are Göz's (`gui/process_views.py`), but for Unknown, lightened to `#bc8cff`, because the page
+  writes states as coloured text. The header and the tabs sit on a bar like Göz's title bar. On a narrow window
+  the tabs wrap onto a second row. The mark is in the header and is the browser tab's icon. It is the GUI's own
+  `gui/goz.svg`, compiled into the program from there, so the two cannot drift apart. The page keeps the title
+  "Tepegöz".
 
 ## The HTTP library
 
@@ -446,12 +476,13 @@ Sizes I expect: 2,000 to 3,000 lines of C++ for the gateway with tests of about 
 
 ## Decisions that are yours
 
-Decided on 2026-11-30: 1 (go ahead now), 3, 5 and 6, as each line says.
+Decided on 2026-11-30: 1 (go ahead now), 2, 3, 5 and 6, as each line says.
 
 1. **Go or no, and when.** My recommendation: yes, starting with the trial, after the next release. *You started
    it on 2026-11-30.*
-2. **Where it runs.** A second, unprivileged process (recommended), or inside the manager. *Built as the second
-   process; how its account is made is still open.*
+2. **Where it runs.** A second, unprivileged process (recommended), or inside the manager. *Decided on
+   2026-11-30: the manager runs it as a child process, as `nobody`, on every address by default. See
+   [Run by the manager](#run-by-the-manager).*
 3. **Who has to log in.** Everyone, or only those who send commands and register. And one password, or one for
    viewing and one for control. *Decided: no password, a required name to see who did what.*
 4. **Transport.** Plain HTTP first and TLS with step 6 (recommended), or TLS from the start, with Mbed TLS
@@ -480,4 +511,5 @@ Decided on 2026-11-30: 1 (go ahead now), 3, 5 and 6, as each line says.
   changes fast.
 - **The stand-in for tests:** `StatusClientTest.cpp` has a `FakeManager` to start from. `gui/mock_publisher.py`
   speaks all five protocols and is the fastest way to look at a page without a manager.
-- **The decisions still open:** 2's account, which the systemd unit needs, then 4, 7, 8, 9 and 10.
+- **The page is run by the manager** (2026-11-30); see [Run by the manager](#run-by-the-manager).
+- **The decisions still open:** 4, 7, 8 and 10. The port of 9 is 6672 by default, and `Web: Port` changes it.

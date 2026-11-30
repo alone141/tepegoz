@@ -10,6 +10,9 @@
 
 #include "Logger.hpp"
 #include "NetworkManager.hpp"
+#include "WebChild.hpp"
+
+#include <memory>
 
 tepegoz::TepegozApp* manager;
 //tepegoz::NetworkManager* networkMaster;
@@ -79,9 +82,18 @@ int main(int argc, char** argv)
             logger::Error("Broker stopped: %s", runError.c_str());
             manager->ShutdownSignalReceived(0);
         });
+    // The web page: this binary again, as "tepegoz web", in a child process that is started again if it fails.
+    // Started once the broker is bound, and stopped after the services, so the page shows them stopping.
+    std::unique_ptr<web_child::WebChild> page{};
+    web_child::StartPage(manager->Web(), page);
+
     std::thread processManThread(&tepegoz::TepegozApp::Run, manager);
 
     processManThread.join(); // returns once every service is stopped
+    if (page)
+    {
+        page->Stop();
+    }
     manager->TearDown();
 
 

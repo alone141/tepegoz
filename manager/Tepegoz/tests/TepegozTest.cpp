@@ -211,6 +211,32 @@ TEST(TepegozTest, DropInKeysAreCheckedLikeTheMainFileKeys)
     EXPECT_EQ(errors, (std::vector<std::string>{"service 'extra': unknown key 'MaxRestart'"}));
 }
 
+TEST(TepegozTest, WebPageIsOnEveryAddressWithoutAWebSection)
+{
+    const ScratchFolder folder{};
+    folder.Write("main.yaml", "Tepegoz:\n  Mode: Auto\nServices: []\n");
+    std::vector<std::string> errors;
+    const std::unique_ptr<tepegoz::TepegozParams> params =
+        tepegoz::Tepegoz::GenerateConfig(Load(folder).document, &errors);
+    EXPECT_TRUE(errors.empty());
+    EXPECT_TRUE(params->web.enabled);
+    EXPECT_EQ(params->web.listenAddress, web_child::default_listen_address);
+    EXPECT_EQ(params->web.port, web_child::default_port);
+}
+
+TEST(TepegozTest, WebSectionIsReadAndChecked)
+{
+    const ScratchFolder folder{};
+    folder.Write("main.yaml", "Tepegoz:\n  Web:\n    Enabled: false\n    Port: 8080\n    Lisen: 127.0.0.1\n"
+                              "Services: []\n");
+    std::vector<std::string> errors;
+    const std::unique_ptr<tepegoz::TepegozParams> params =
+        tepegoz::Tepegoz::GenerateConfig(Load(folder).document, &errors);
+    EXPECT_FALSE(params->web.enabled);
+    EXPECT_EQ(params->web.port, 8080);
+    EXPECT_EQ(errors, (std::vector<std::string>{"Tepegoz: Web: unknown key 'Lisen'"}));
+}
+
 TEST(TepegozTest, RebuildConfigKeepsTheDropInsAndWhereTheyCameFrom)
 {
     const ScratchFolder folder{};

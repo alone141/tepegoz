@@ -416,6 +416,13 @@ std::unique_ptr<TepegozParams> Tepegoz::GenerateConfig(const config_section::Con
         params->workMode = mode == 2 ? WorkMode::Auto : WorkMode::Manual;
         // The choices in logger::Level order.
         params->logLevel = static_cast<logger::Level>(manager.ReadChoice("LogLevel", { "Verbose", "Debug", "Info", "Warning", "Error" }, 1));
+        // The web page the manager runs as a child process (WebChild).
+        if (const config_section::ConfigValue* webValue = manager.ReadSection("Web"))
+        {
+            config_section::ConfigSection web(*webValue, "Tepegoz: Web");
+            params->web = web_child::ReadWebSettings(web);
+            addProblems(web.Problems());
+        }
         addProblems(manager.Problems());
     }
     const config_section::ConfigValue* services = top.ReadSequence("Services");
