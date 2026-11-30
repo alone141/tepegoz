@@ -26,6 +26,8 @@ target_link_libraries(TepegozApp PUBLIC Tepegoz network_manager cxxopts::cxxopts
 # status and the commands: the live table, and following what a command does. add, set, replace, remove, show and
 # list: requests to the service registry.
 target_link_libraries(TepegozApp PRIVATE status_client command_watch registry_client)
+# web: the page that shows the services in a browser.
+target_link_libraries(TepegozApp PRIVATE web_gateway)
 
 # Installed under the product name, which install(TARGETS) cannot rename to; the build keeps the target's name.
 install(

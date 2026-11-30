@@ -11,6 +11,7 @@ their own release files, so adding a release takes `git add -f`.
 | cppzmq | 4.10.0 | MIT (`cppzmq/LICENSE`) | all | ZeroMQ's C++ API, header-only | https://github.com/zeromq/cppzmq, tag `v4.10.0` |
 | cxxopts | 3.3.1 | MIT (`cxxopts/LICENSE`) | all | the command line, header-only | https://github.com/jarro2783/cxxopts, tag `v3.3.1` |
 | fkYAML | 0.4.4 | MIT (`fkYAML/LICENSE.txt`) | `CMakeLists.txt`, `cmake/*.in`, `single_include/fkYAML/node.hpp`, `LICENSE.txt` | the configuration file, header-only | https://github.com/fktn-k/fkYAML, tag `v0.4.4` |
+| cpp-httplib | 0.67.0 | MIT (`cpp-httplib/LICENSE`) | `httplib.h`, `LICENSE` | the HTTP server of `tepegoz web`, header-only | https://github.com/yhirose/cpp-httplib, tag `v0.67.0` |
 | GoogleTest | 1.18.0 | BSD-3-Clause (`googletest/LICENSE`) | all | the tests | https://github.com/google/googletest, tag `v1.18.0` |
 
 The root `CMakeLists.txt` adds each folder before the directories that link it. All but fkYAML are added with
@@ -57,6 +58,28 @@ the directory. Only `ConfigSection/src/ConfigSection.cpp` includes the header.
 
 Known limitation of 0.4.4: a value without quotes cannot hold two spaces in a row (`a  b`); quote it.
 ConfigSection's error message names the line and this fix.
+
+## cpp-httplib 0.67.0
+The two files are those of tag `v0.67.0`, taken on 2026-11-30 from
+`https://raw.githubusercontent.com/yhirose/cpp-httplib/v0.67.0/`. Their SHA-512 as downloaded, not compared with a
+hash from another source:
+
+- `httplib.h`, 869,434 bytes:
+  `f1561c238462d98d1e4b5d5ae73d34e188930f14904be5db4ac71cc32d80bbfb2ec46ba34059a00bbc83d8acfd272afbbec955a7af5d38684d1721fdfafadffb`
+- `LICENSE`, 1,075 bytes:
+  `1f25c039257837a151b74d988758bd40c7a2e64267446816246a051476299b6499710c947596b1130be3c977db5bca93ac82c8b179f7e8ad89471a31fd3da384`
+
+The release's own `CMakeLists.txt` is not kept. The root `CMakeLists.txt` makes the target `cpp_httplib`: the folder
+as a system include directory, and threads. None of the library's options is defined, so it is built without TLS
+and without compression and needs nothing beyond the C++ runtime. Only `WebGateway/src/WebGateway.cpp` and that
+module's test include the header; each file that does takes GCC 10 about 13 s and 600 MB of memory to compile.
+
+Two things it does reach past it:
+
+- Making an `httplib::Server` sets the whole process to ignore SIGPIPE, and a program started from that process
+  inherits it. So a server is made only in the `web` process, never in the manager, which starts the services.
+- Its own socket options set `SO_REUSEPORT`, with which two servers can listen on one port. The gateway sets
+  `SO_REUSEADDR` instead.
 
 ## GoogleTest 1.18.0
 The v1.18.0 release, `https://github.com/google/googletest/archive/refs/tags/v1.18.0.tar.gz`, whose SHA-512 is

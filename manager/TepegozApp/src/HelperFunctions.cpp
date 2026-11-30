@@ -11,6 +11,7 @@
 #include "CommandWatch.hpp"
 #include "RegistryClient.hpp"
 #include "StatusClient.hpp"
+#include "WebGateway.hpp"
 
 namespace tepegoz
 {
@@ -143,6 +144,27 @@ status_client::Endpoints LocalManager()
     return endpoints;
 }
 
+// Serves the page until interrupted. It takes the reports of the manager on this machine.
+int ServeWeb(int port)
+{
+    if (port < 1 || port > 65535)
+    {
+        std::cerr << "--port takes a number from 1 to 65535.\n";
+        return 1;
+    }
+
+    web_gateway::Settings settings{};
+    settings.port = port;
+    if (web_gateway::ServeUntilSignalled(settings) == web_gateway::StartCode::Ok)
+    {
+        return 0;
+    }
+
+    std::cerr << "Port " << port << " on " << settings.listenAddress << " could not be opened: another program, "
+              << "or another 'web', may have it. --port N serves the page on another port.\n";
+    return 1;
+}
+
 int SendCommand(command_watch::Command command, const std::string& serviceName, bool follow)
 {
     const status_client::CommandCode code = status_client::SendCommand(
@@ -161,6 +183,8 @@ void PrintHelp(const cxxopts::Options& options)
         << "  generate   Generates an example config (tepegoz.yaml)\n"
         << "  reload     The running manager reads its configuration again: it adds new services, removes\n"
         << "             deleted ones, and a changed one takes its new definition at its next start\n"
+        << "  web        A trial: serves a page with the live table of every service to a browser on this\n"
+        << "             machine, at http://127.0.0.1:6672/; --port N serves it on another port\n"
         << "\n"
         << "Registering services (the running manager writes each one to a file in services.d):\n"
         << "  add NAME EXECUTABLE [ARG...]  Register a service and start it. Words of the program that start\n"
@@ -299,6 +323,8 @@ int ParseInputFlags(const int& argc, char**& argv, std::string& configPath)
         ("r,restart", "Restart a service", cxxopts::value<std::string>()->default_value(""))
         ("no-wait", "With --start, --kill, --restart, --disable or reload: send the command and exit at once")
         ("once", "With status: print the table once and exit")
+        ("port", "With web: the port the page is served on",
+         cxxopts::value<int>()->default_value(std::to_string(web_gateway::default_port)))
         ("c,config", "Path to the YAML config file", cxxopts::value<std::string>()->default_value(""));
     //("ctl-endpoint", "ZMQ control endpoint (ipc://... or tcp://...)", cxxopts::value<std::string>()->default_value(""))
     //("log-level", "trace|debug|info|warn|error", cxxopts::value<std::string>()->default_value("info"))
@@ -306,7 +332,7 @@ int ParseInputFlags(const int& argc, char**& argv, std::string& configPath)
 
 // Positional: command + rest (e.g. start --only A B)
     options.add_options("Commands")
-        ("command", "Command: validate|graph|status|generate|reload|add|set|replace|remove|show|list", cxxopts::value<std::string>()->default_value(""));
+        ("command", "Command: validate|graph|status|generate|reload|web|add|set|replace|remove|show|list", cxxopts::value<std::string>()->default_value(""));
 
     options.parse_positional({ "command" }); // first non-option becomes command
     options.positional_help("COMMAND [OPTIONS]");
@@ -365,6 +391,10 @@ int ParseInputFlags(const int& argc, char**& argv, std::string& configPath)
         }
         status_client::WatchStatus(LocalManager());
         return 0;
+    }
+    else if (cmd == "web")
+    {
+        return ServeWeb(result["port"].as<int>());
     }
     else if (cmd == "generate")
     {

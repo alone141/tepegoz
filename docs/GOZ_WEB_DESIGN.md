@@ -1,0 +1,366 @@
+# Göz in the browser: design note
+
+Written on 2026-11-27. **Status: a proposal, with its one-day trial done** on 2026-11-30 (branch
+`feature/goz-web`): one page that shows the live table of services. Nothing else is built. The note answers one
+question: what would it take to serve Göz as a web page from the `tepegoz` binary, and is it worth doing.
+
+## Summary
+
+- **Recommendation:** yes, as the way to retire the Python Göz, but after the next release and in a particular
+  shape. The page is served by `tepegoz web`: the same binary, run as a second, unprivileged process.
+- **Not inside the manager:** the manager runs as root and keeps the services alive. A web server that reads
+  requests from the network does not belong in that process.
+- **A login from the first version:** a page in a browser can be reached by any other page open in that browser.
+  Through the service registry that would mean running a program as root.
+- **What it buys:** a viewing machine needs a browser and nothing else. The Python 3.8 pins, the carried package
+  folder, the newer pip and `libxcb-cursor0` all go, on Linux and on Windows.
+- **What it does not buy:** one language. Python leaves the product, and JavaScript enters it.
+- **Cost:** a full rewrite of Göz's 7,833 lines, plus a server part of roughly 2,000 to 3,000 lines of C++. My
+  estimate is 12 to 14 working days and your review of how each view looks, or 14 to 17 days with the later step
+  that closes the manager's own ports. The trial did not change it, but left one point open that could: see
+  [What the trial showed](#what-the-trial-showed).
+- **No hurry:** Göz runs on the Ubuntu 20.04 targets today with the pinned packages, so nothing forces this.
+
+The earlier study of a C++ Göz (`docs/GOZ_CPP_FEASIBILITY.md`, on the local branch `feature/goz-cpp`) did not
+look at a browser. This note stands beside it as one more choice.
+
+## What was checked
+
+| Fact | How |
+|---|---|
+| What Göz does, feature by feature | `docs/USAGE.md`, "Monitor GUI", and the sizes of `gui/*.py` |
+| The five protocols | `docs/ARCHITECTURE.md`, "Messaging" |
+| What the C++ side can already do | The headers of `StatusClient`, `RegistryClient`, `CommandWatch`, `StatusTable` and `ServiceRegistry` |
+| Where the manager listens | `TepegozCommands.hpp` and `main.cpp`: 5557, 6667, 6669 and 6670 on every interface, 6671 on 127.0.0.1 unless `RemoteRegistration: true` |
+| Password hashing without a new library | `crypt_r` with a `$6$` (SHA-512) salt, compiled with GCC 10 and run in the WSL Ubuntu 20.04. It is in `libcrypt1`, a package of priority "required" |
+| The oldest browser a target can have | `apt-cache madison firefox` in the same Ubuntu: 20.04 was released with Firefox 75 |
+| What systemd on 20.04 offers | Version 245 |
+| The system's TLS library | `openssl version` there: 1.1.1f, with no headers installed |
+| That a service cannot run under another account | The keys `Process` reads: none names a user |
+| Who can read `tepegoz.yaml` | `InstallConfig.cmake.in` installs it as an ordinary file, readable by everyone |
+| The HTTP libraries | Each project's own pages, read on 2026-11-27. See [The HTTP library](#the-http-library) |
+| Whether a browser can speak ZeroMQ to the manager | libzmq's `NEWS` and `zmq.h`: its WebSocket transport is a draft API, off in stable builds |
+
+Whether the library compiles as C++20 and how large the binary becomes were open when this was written. The
+trial answered both; see the next section. How the page behaves in Firefox 75 is still not checked.
+
+## What the trial showed
+
+Done on 2026-11-30 on the branch `feature/goz-web`, built with GCC 10.5 as C++20 in the WSL Ubuntu 20.04.
+
+**What was built:**
+
+- **The library:** `httplib.h` and `LICENSE` of cpp-httplib 0.67.0 in `manager/third_party/cpp-httplib/`, with
+  their hashes in `third_party/README.md`.
+- **The module `manager/WebGateway/`:** it follows the reports on 6667 with `ParseReport` and `StatusTable`,
+  and serves the page, `GET /api/services` and the stream `GET /api/events`. 670 lines of C++ and 610 of tests.
+- **The command `tepegoz web`,** with `--port N`. It listens on 127.0.0.1 only, because the trial has no login.
+- **The page:** `index.html`, `goz.css` and `goz.js`, 350 lines together, showing the table of `tepegoz status`.
+
+**The questions it was for:**
+
+| Question | Answer |
+|---|---|
+| Does the header build as C++20 with GCC 10? | Yes, with no warning under `-Wall -Wextra -Wpedantic`, also when it is included as an ordinary header |
+| What does it cost the build? | Each file that includes it takes 11 to 13 s and 0.5 to 0.6 GB of memory to compile. Two files do: the module and its test. The module's header names no HTTP type, so nothing else pays. |
+| How much does the binary grow? | `tepegoz` goes from 2,358,216 to 2,823,456 bytes; stripped, from 1,945,056 to 2,297,376, which is 352 KB or 18 % more |
+| Does it need anything at run time? | No. The same system libraries as before. |
+| How do the page's files get into the binary? | A CMake script run at build time (`EmbedPage.cmake`) writes them into a C++ source as arrays of bytes, again whenever a file changes. No tool besides CMake. The 9.6 KB of page are a 51 KB source. |
+| Does a stream work? | Yes. The page gets each report as the manager sends it, every 500 ms. Stopping the gateway ends an open stream in 0.2 s, and 16 streams whose readers have left free their places within about 2 s. |
+
+**Found on the way.** None of these was known when the note was written:
+
+- **The library turns SIGPIPE off for the whole process** when a server object is made, and a program started
+  from that process inherits it. Inside the manager every service would start with SIGPIPE ignored. This is one
+  more reason for choice B, a process of its own.
+- **Its default socket options set `SO_REUSEPORT`,** with which two gateways can listen on one port and share
+  the connections. The gateway sets `SO_REUSEADDR` instead. WSL1 treats that option as Windows does and still
+  lets a second listener in, so the test of it is skipped there and has not run anywhere yet.
+- **The thread pool grows on demand** in this version, from a base to a maximum. The gateway sets 4 to 24
+  threads and refuses a 17th open stream, so ordinary requests are answered while every stream is open. A test
+  holds 16 streams open and checks both.
+- **A check of the `Host` header is in from the start.** A request under any name but this machine's own gets
+  403, so another site cannot read the page's data by pointing its own name at 127.0.0.1.
+- **The library has grown** a WebSocket server and a client for server-sent events since the facts were read.
+  Neither is used.
+
+**One thing is open: a request that gets no answer.** In WSL1, now and then a request to the library's server
+gets no answer. The server finds nothing to read on the new connection for the 5 s it waits and closes it.
+
+- **How often:** with the library alone, 2 of 4,000 requests. In the gateway's tests, 2 of 80 runs of its suite
+  had one, and so did the one run of all 625 tests of the tree together, where it failed one test. The suite is
+  not steady in WSL1.
+- **Not the cause:** the gateway's code and ZeroMQ, since the library alone shows it.
+- **Not known:** whether WSL1 or the library is. That needs one run on a real Linux kernel, with the program
+  and steps in [goz-web-trial/README.md](goz-web-trial/README.md). **It should be settled before step 1.**
+
+**Checked:**
+
+- **28 tests** in `WebGatewayTest.cpp`, with a stand-in manager and real sockets. In WSL1 27 of them run and one
+  is skipped.
+- **The rest of the tree:** the other 597 tests pass, and so do the 12 scenarios, with `web` linked into the
+  program.
+- **A run of the real manager** with the `everything` test configuration beside `tepegoz web`, looked at in a
+  current browser on this machine. The table follows the services, shows "No report for 12s" once the manager
+  is stopped, and says that its server does not answer once the gateway is stopped too.
+
+**Not checked:**
+
+- **Firefox 75.** The page was opened in a current browser only. It is written to that version's limits from
+  what I know of them, not from a run.
+- **A real Linux kernel.** Everything ran in WSL1. The open point above needs it, and so does the test that a
+  second gateway on one port is refused.
+- **Under systemd,** as a unit with its own account.
+- **A long run.** Nothing ran for more than minutes, so a slow leak of memory or threads would not have shown.
+
+### Left for step 1
+
+- **The rules of the status table are written twice.** `WebGateway.cpp` repeats what `StatusTable.cpp` does for
+  the heartbeat column and for when a cell has no value. Step 1 should have `StatusTable` give the cells of a
+  row, so `tepegoz status` and the page cannot drift apart.
+- **The listen address is fixed** to 127.0.0.1 on the command line. Opening it comes with the login, together
+  with the setting for the names the gateway accepts in `Host`.
+- **The gateway prints to its standard output** and does not use `Logger`.
+- **The name on the page** is the plain word Tepegöz, with no mark. Both are still yours to choose.
+
+## What Göz does today, and where each part would go
+
+"The gateway" is the `tepegoz web` process.
+
+| What Göz shows or does | Comes from | In the browser |
+|---|---|---|
+| The service list, a service's tiles, its state band and graphs | Health reports on 6667, every 500 ms | The gateway decodes them with `ParseReport` and pushes them as JSON. It also keeps the last 15 minutes, which is what Göz keeps, so a page that opens shows history at once. Göz starts empty. |
+| **Start**, **Stop**, **Restart** | A 65-byte command through the broker on 5557, answered with accepted or refused | A request to the gateway, which sends the command with `SendCommand` |
+| The network manager's page | The broker's status on 6669, already JSON | Passed on as it is |
+| The manager's page, a service's **Journal** tab, a process's own log | The journal server on 6670 | A request to the gateway every 2 s, with the journal cursor, as Göz does |
+| **cgroup PIDs** | The journal server's `members` request | The same, as JSON |
+| **Add service…**, **Edit…**, **Duplicate…**, **Remove…**, **Check** | The service registry on 6671, JSON both ways | The gateway passes the request and the answer on. The form is rebuilt in the page. |
+| **Record logs** into a folder | Journal reads, written by Göz on its own machine | Changes shape: a browser cannot write into a folder. See the decisions. |
+| **Connection** and **HOST** | The five endpoints | Gone. The address bar names the machine, and a page shows one manager. |
+| **Pop out** graphs | A second window | A second tab or a full-width view |
+| Its own title bar and window frame | Qt | Gone |
+| **Browse…** in the service dialog | A file dialog, only with a local manager | Gone. Paths are typed, as they already are for a remote manager. |
+| Reading logs itself for an older manager | `journalctl` on Göz's machine | Gone. The gateway and its manager are one binary, so one version. |
+
+## Where the web server runs
+
+| | A. Inside the manager | B. `tepegoz web`, a second process | C. The browser speaks ZeroMQ |
+|---|---|---|---|
+| What it is | HTTP threads in the supervising process | The same binary started with `web`, under its own account, connected to the manager's ports on 127.0.0.1 | A static page that connects to the manager's sockets directly |
+| Runs as | root | An account with no rights of its own | Not applicable |
+| A fault in the web code | Can stop the manager, and with it every service | Stops the page. systemd restarts it. | Not applicable |
+| What an intruder gets from a flaw in it | root | An account that can do what a logged-in viewer can | Not applicable |
+| Extra ports | One | One | None |
+| Verdict | No | **Recommended** | Not possible: libzmq's WebSocket transport is a draft API, disabled in stable builds, and the health reports are raw structs |
+
+The manager could also start the gateway as one of its own services. It would then run as root, because a
+service definition has no key for another account. A systemd unit with `User=` is the simpler way.
+
+## The gateway
+
+**Process.** `tepegoz web` becomes one more command of the binary, beside `status` and `reload`. A second unit,
+`tepegoz-web.service`, starts it after `tepegoz.service` under an unprivileged account. How that account is made
+at install time is a packaging detail to settle: `cmake --install` already runs steps as root, and systemd 245
+can also make one up per start (`DynamicUser=`).
+
+**Connections to the manager,** all on 127.0.0.1:
+
+| Port | Socket | For |
+|---|---|---|
+| 6667 | SUB | Health reports |
+| 6669 | SUB | The broker's status and events |
+| 5557 | DEALER, identity `GUI` | Commands, on a new connection for each, as Göz does |
+| 6670 | DEALER | Journal reads, the unit's status, cgroup members |
+| 6671 | DEALER | The service registry |
+
+**The HTTP interface,** as a first proposal:
+
+| Request | Does |
+|---|---|
+| `GET /` and the page's files | The page. The files are compiled into the binary, so there is nothing to install beside it. |
+| `POST /api/login`, `POST /api/logout` | Starts and ends a session |
+| `GET /api/events` | One stream of server-sent events for the page: reports, broker status, broker events |
+| `GET /api/services` | The latest reports and the kept history |
+| `POST /api/services/NAME/start`, `/stop`, `/restart` | A command. The answer is accepted, refused, or no answer within 10 s. |
+| `GET /api/journal`, `/api/unit-status`, `/api/members` | The journal server's requests |
+| `GET`, `POST`, `PUT`, `PATCH`, `DELETE` on `/api/registry` | `list` and `show`, `add`, `replace`, `update`, `remove`; `dryRun` for **Check** |
+
+- **Live updates are server-sent events, not WebSocket.** Data only flows to the page; commands are ordinary
+  requests. A browser reconnects such a stream by itself, and the server needs no second protocol.
+- **One stream per tab.** Over HTTP/1.1 a browser allows six connections to one machine, across all its tabs, so
+  the page multiplexes everything into one stream and fetches logs with ordinary requests. More than six tabs on
+  one manager would wait for each other.
+- **No JSON library is needed.** `ServiceRegistry` writes JSON (`JsonObject`, `EmitJson`), and `ConfigSection`
+  reads it, since JSON is YAML.
+- **New C++ besides the HTTP part:** a client for the journal server, of which only the server exists, and a
+  reader for the broker's status.
+- **Threads:** one thread owns the ZeroMQ sockets and keeps the latest state; the HTTP threads read that state
+  and hand it requests.
+
+**What the manager itself must change:** nothing for a first version. Two changes belong to a later step:
+
+- **An identity of its own for the gateway.** The manager answers commands only to the identity `GUI`, and two
+  clients with that identity take each other's connection over. While Göz and the gateway both run, that known
+  limit applies between them.
+- **A setting to listen on 127.0.0.1 only.** Once the page is how people look in from other machines, the four
+  open ports can close. That is also the moment Göz stops working from another machine.
+
+## Security
+
+**Compared with today.** The manager's ports take commands from anyone on the network, so a login on the page
+adds protection only for the page. The real gain comes with the two later steps together: the manager's ports
+closed to the network, and the page the only way in.
+
+**What a browser adds.** A program has to be on the network to reach today's ports. A page in a browser can be
+made to send requests by any other page the same person has open. So the gateway needs all of these from the
+start:
+
+- **Login:** a password, checked against a `crypt(3)` hash in a file that only the gateway's account can read.
+  `openssl passwd -6` makes such a hash. The file is separate from `tepegoz.yaml`, which others may read.
+- **Session:** a random token from `getrandom`, in a cookie marked `HttpOnly` and `SameSite=Strict`, with an
+  expiry.
+- **Where a request comes from:** every request that changes something is refused unless its `Origin` and `Host`
+  name the gateway itself. The accepted names are a setting.
+- **Limits:** on login attempts, request size, open streams and idle time.
+
+**Registering through the page.** You decided that registration is local unless `RemoteRegistration: true`. The
+gateway is a local client, so without a rule a browser on another machine could register through it. The rule I
+propose: the gateway refuses registry changes that come from another machine unless `RemoteRegistration` is
+true. Viewing what is registered stays allowed.
+
+**Transport.** Plain HTTP shows the password and the session to anyone who can read the network's traffic. On a
+closed network that is no worse than today, while the manager's own ports are open anyway. It becomes the weak
+point once those ports are closed. TLS needs a TLS library, and the tree has none:
+
+- **The system's OpenSSL does not serve.** Ubuntu 20.04 has OpenSSL 1.1.1, and cpp-httplib, the library proposed
+  below, asks for 3.0 or newer. Building against it would also need `libssl-dev`, the first package the build
+  would need installed.
+- **Mbed TLS can be bundled.** cpp-httplib supports it. The price is a much larger bundled tree.
+- **A proxy in front** (stunnel, nginx) would do it without touching the build, but is one more program to
+  install and configure on each machine.
+
+I would start with plain HTTP and decide on TLS together with closing the ports.
+
+## The page
+
+- **No build chain.** Plain HTML, CSS and JavaScript modules, written by hand and checked in. No Node, no package
+  manager, no framework, nothing fetched. The graphs are drawn on a canvas, as Göz draws its own today.
+- **Written for Firefox 75,** the browser Ubuntu 20.04 was released with, since an isolated machine may never
+  have updated it. As far as I know everything the page needs is older than that; the trial should open it in
+  the oldest browser a target really has.
+- **The same views:** the sidebar with its filter, a service's page with tiles, state band and the three tabs,
+  the manager's page, the network manager's page, and the service dialog.
+- **Logic stays on the server where it can.** The CPU figure, for one, is already computed in C++
+  (`StatusTable`). Less JavaScript means less code without tests.
+- **The mark and the name** are yours to choose, as before. Reusing `goz.svg` and the name Göz is the obvious
+  starting point, not a decision.
+
+## The HTTP library
+
+It has to be bundled as source, build offline with GCC 10 and no TLS library, and keep a response open for a
+stream. Facts from each project's pages on 2026-11-27:
+
+| Library | Licence | Form | Needs | Streams for server-sent events | Verdict |
+|---|---|---|---|---|---|
+| cpp-httplib | MIT | One header, 24,565 lines | Nothing; C++11 | Yes, documented with an example | **First choice** |
+| CivetWeb | MIT | A few C files, about 25,000 lines | Nothing; C | Works, but is not documented; last release 2023 | Second choice |
+| libwebsockets | MIT | A full library, about 490 files | Nothing with TLS off; C | Yes, with examples | Too large for this |
+| uWebSockets | Apache 2.0 | Headers plus the uSockets library; no CMake files | uSockets | Not documented | More work to bundle |
+| Crow | BSD 3-Clause | Headers | Asio, bundled separately | No, by its maintainers' word | Ruled out |
+| Boost.Beast | Boost | Headers | Boost | It is a toolkit, not a server | Ruled out: Boost |
+| Mongoose | GPLv2 or commercial | Two files | Nothing | Possible | Ruled out: licence |
+
+About cpp-httplib:
+- **Version:** 0.67.0 of 2026-11-18. It is in active development and its numbers are still 0.x, so its interface
+  can change between versions. A bundled copy pins one.
+- **Threads:** a pool of blocking workers, at least 8. Each open stream holds one worker for as long as the page
+  is open, which suits a handful of viewers and is the reason for the limit on open streams.
+- **How to bundle it:** as the one header. Its own CMake file picks up OpenSSL and zlib from the system when it
+  finds them, so it is better left unused.
+
+## Tests
+
+- **The gateway:** GoogleTest, with a stand-in manager as `StatusClientTest` has one, and requests sent over a
+  real socket. Login, the origin check, every request, the stream, and what happens when the manager does not
+  answer.
+- **A scenario:** `run_scenarios.py` gets one that asks the gateway over HTTP with Python's own `urllib`.
+- **The page:** no automatic tests. Without Node or a browser driver there is nothing to run them with. It would
+  be checked by eye against the stand-in, as most of Göz is today, where only the registry dialogs and the mark
+  have tests.
+
+## Against your goal
+
+The goal you gave on 2026-11-18: the codebase in one language, with as few dependencies as possible.
+
+| | Today | With the page |
+|---|---|---|
+| To look from another machine | Python 3.8 or newer, PyQt6 with its own Qt 6, pyzmq. On Ubuntu 20.04 also the pinned versions, a newer pip, `python3-distutils` and `libxcb-cursor0`. | A browser |
+| On the manager's machine | Nothing extra | Nothing extra: the same binary |
+| To build | Nothing installed; everything is bundled | Nothing installed; one more bundled header, and `libcrypt`, which the system has |
+| Languages in the product | C++ and Python | C++ and JavaScript |
+| Python in the repository | Göz 7,833 lines, its tests 749, `mock_publisher.py` 984, `run_scenarios.py` 1,153 | The two test tools, unless they are ported too |
+| The PyQt6 licence question | Open | Gone once Göz is retired |
+
+- **Dependencies:** this serves the goal better than the C++ rewrite would have. That one needed Qt 5 installed
+  on every viewing machine and `qtbase5-dev` to build.
+- **One language:** it does not get there. The C++ rewrite would have, for the product.
+- **Windows:** a browser covers it with no extra work. The C++ rewrite left that as an open question.
+
+## Cost and order of work
+
+These are estimates. The C++ study's first estimate also grew once its trial was done.
+
+| Step | What | Days |
+|---|---|---|
+| 0 | **Trial, done on 2026-11-30:** the library bundled on a branch, `tepegoz web` serving one page that shows the live status table. It answered whether the library builds as C++20 with our flags, how much the binary grows, and how the files are compiled in. | 1 |
+| 1 | The gateway's frame, the login, the report stream, the service list and a service's page, read-only | 3 |
+| 2 | Commands, and the network manager's page | 1.5 |
+| 3 | Logs: the journal client, the manager's page, **Journal**, **cgroup PIDs**, a process's log, recording | 2 to 3 |
+| 4 | The service dialog and the registry actions. This is the most intricate part of Göz. | 2 to 3 |
+| 5 | Graph history and the wide view, the unit, the install, the documents, the scenario | 2 |
+| 6 | Later and separate: the manager's ports closed to the network, an identity for the gateway, TLS if chosen | 2 to 3 |
+
+Steps 0 to 5 come to 11.5 to 13.5 days; with step 6, 13.5 to 16.5. Each step leaves something that works, and
+Göz stays until the page can do everything it does.
+
+Sizes I expect: 2,000 to 3,000 lines of C++ for the gateway with tests of about the same size, and 5,000 to
+6,000 lines for the page.
+
+## Risks
+
+- **A new way in from the network.** An HTTP parser that anyone on the network can reach. The separate account
+  limits what a flaw gives away; it does not remove the flaw.
+- **The registry behind a web login.** Whoever has the password and `RemoteRegistration: true` can run a program
+  as root. That is true of the open port today, without a password.
+- **Two interfaces for a while.** Göz and the page share the identity `GUI` until the gateway has its own.
+- **Old browsers.** An isolated machine can have the browser its system was installed with.
+- **A page without tests.** More of the product would be checked by eye than today.
+- **A library at version 0.x.** Bundling pins it; taking a newer one later can mean changes on our side.
+- **Growth.** A web page invites features Göz never had. The plan above is Göz, no more.
+
+## Decisions that are yours
+
+1. **Go or no, and when.** My recommendation: yes, starting with the trial, after the next release.
+2. **Where it runs.** A second, unprivileged process (recommended), or inside the manager.
+3. **Who has to log in.** Everyone, or only those who send commands and register. And one password, or one for
+   viewing and one for control.
+4. **Transport.** Plain HTTP first and TLS with step 6 (recommended), or TLS from the start, with Mbed TLS
+   bundled or a proxy in front.
+5. **Registering through the page.** Bound to `RemoteRegistration` (recommended), or a switch of its own.
+6. **Recording logs.** A download in the browser, or files the gateway writes on the manager's machine.
+7. **The change-over.** One release with both Göz and the page, or a switch in one release as the rename was.
+8. **The name and the mark** of the page.
+9. **The port.** 6672 would follow the others.
+10. **Closing the manager's ports** to the network once the page is the way in.
+
+## If this is picked up
+
+- **Step 0 is done,** on the branch `feature/goz-web`: cpp-httplib 0.67.0 is bundled under
+  `manager/third_party/cpp-httplib/` and recorded in `third_party/README.md`, the module is `manager/WebGateway/`,
+  and `web` has joined the other commands in `HelperFunctions.cpp`.
+- **Step 1 starts from** [Left for step 1](#left-for-step-1) in the trial's section.
+- **Check the library facts again** before taking a newer version. They are from 2026-11-27, and the library
+  changes fast.
+- **The stand-in for tests:** `StatusClientTest.cpp` has a `FakeManager` to start from. `gui/mock_publisher.py`
+  speaks all five protocols and is the fastest way to look at a page without a manager.
+- **The decisions above** come before step 1, except the name and the mark, which can wait for the first view.

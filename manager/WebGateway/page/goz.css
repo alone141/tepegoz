@@ -1,0 +1,161 @@
+/* Written for Firefox 75, the browser Ubuntu 20.04 was released with: nothing newer than that is used. */
+
+:root {
+    --page: #f6f7f9;
+    --panel: #ffffff;
+    --text: #1c2026;
+    --dim: #5d6672;
+    --line: #dfe3e8;
+    --running: #1a7f37;
+    --starting: #9a6700;
+    --unhealthy: #cf222e;
+    --stopped: #6e7781;
+    --unknown: #8250df;
+    --notice-back: #fff1f0;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --page: #14171c;
+        --panel: #1c2128;
+        --text: #e3e7ec;
+        --dim: #9aa4b1;
+        --line: #2f3742;
+        --running: #3fb950;
+        --starting: #d29922;
+        --unhealthy: #ff7b72;
+        --stopped: #8b949e;
+        --unknown: #bc8cff;
+        --notice-back: #3a1d1d;
+    }
+}
+
+html {
+    background: var(--page);
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Ubuntu, Cantarell, "Noto Sans", sans-serif;
+}
+
+body {
+    margin: 0 auto;
+    max-width: 1100px;
+    padding: 24px 16px 48px;
+}
+
+h1 {
+    font-size: 22px;
+    font-weight: 600;
+    margin: 0 0 4px;
+}
+
+.summary {
+    color: var(--dim);
+    margin: 0 0 16px;
+}
+
+.notice {
+    background: var(--notice-back);
+    border-left: 3px solid var(--unhealthy);
+    color: var(--unhealthy);
+    font-weight: 600;
+    margin: 0 0 16px;
+    padding: 8px 12px;
+}
+
+.scroll {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow-x: auto;
+}
+
+table {
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+    width: 100%;
+}
+
+th,
+td {
+    padding: 8px 14px;
+    text-align: left;
+    white-space: nowrap;
+}
+
+th {
+    border-bottom: 1px solid var(--line);
+    color: var(--dim);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+tbody tr + tr td {
+    border-top: 1px solid var(--line);
+}
+
+.number {
+    text-align: right;
+}
+
+.gpu {
+    display: none;
+}
+
+.has-gpu .gpu {
+    display: table-cell;
+}
+
+.name {
+    font-weight: 600;
+}
+
+.state::before {
+    background: currentColor;
+    border-radius: 50%;
+    content: "";
+    display: inline-block;
+    height: 8px;
+    margin-right: 8px;
+    width: 8px;
+}
+
+.state-running {
+    color: var(--running);
+}
+
+.state-starting {
+    color: var(--starting);
+}
+
+.state-unhealthy {
+    color: var(--unhealthy);
+}
+
+.state-stopped {
+    color: var(--stopped);
+}
+
+.state-unknown {
+    color: var(--unknown);
+}
+
+.missed {
+    color: var(--unhealthy);
+}
+
+.empty {
+    color: var(--dim);
+}
+
+/* The table shows the last report it got; dimmed, since that report is old. */
+.stale tbody {
+    opacity: 0.5;
+}
+
+.note {
+    color: var(--dim);
+    font-size: 13px;
+    margin: 12px 2px 0;
+}

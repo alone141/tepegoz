@@ -25,9 +25,9 @@ set(TEPEGOZ_LOG_DIR "${CMAKE_INSTALL_FULL_LOCALSTATEDIR}/log/tepegoz/" CACHE STR
 set(TEPEGOZ_SHARE_DIR "${CMAKE_INSTALL_FULL_DATADIR}/tepegoz/" CACHE STRING "Directory of the fallback tepegoz.yaml")
 set(TEPEGOZ_BIN_INSTALL_DIR "${CMAKE_INSTALL_BINDIR}" CACHE STRING "Install directory of the programs")
 
-# Dependencies: libzmq 4.3.5, cppzmq 4.10.0, cxxopts 3.3.1, fkYAML 0.4.4 and, for the tests, GoogleTest 1.18.0 are
-# vendored in third_party and built here (see third_party/README.md): the build needs no installed package and
-# downloads nothing. The vendored directories other than fkYAML are EXCLUDE_FROM_ALL: only what our targets link is
+# Dependencies: libzmq 4.3.5, cppzmq 4.10.0, cxxopts 3.3.1, fkYAML 0.4.4, cpp-httplib 0.67.0 and, for the tests,
+# GoogleTest 1.18.0 are vendored in third_party and built here (see third_party/README.md): the build needs no
+# installed package and downloads nothing. The vendored directories other than fkYAML are EXCLUDE_FROM_ALL: only what our targets link is
 # built, and nothing of theirs is installed.
 
 # libzmq builds only its static library, without tests, tools, docs or optional system libraries, so the programs
@@ -77,6 +77,13 @@ foreach(vendored IN ITEMS libzmq-static cppzmq-static cxxopts fkYAML)
     set_target_properties(${vendored} PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${vendored_include_dirs}")
 endforeach()
 
+# cpp-httplib is one header with no build file of its own, so its target is made here. It needs threads. As a
+# system include directory, like the others. Only WebGateway includes it.
+find_package(Threads REQUIRED)
+add_library(cpp_httplib INTERFACE)
+target_include_directories(cpp_httplib SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cpp-httplib)
+target_link_libraries(cpp_httplib INTERFACE Threads::Threads)
+
 add_subdirectory(ConfigSection)
 add_subdirectory(ConfigSource)
 add_subdirectory(ServiceRegistry)
@@ -91,6 +98,7 @@ add_subdirectory(StatusTable)
 add_subdirectory(CommandWatch)
 add_subdirectory(StatusClient)
 add_subdirectory(RegistryClient)
+add_subdirectory(WebGateway)
 add_subdirectory(TepegozApp)
 
 if(ENABLE_TEST)

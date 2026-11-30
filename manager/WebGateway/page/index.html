@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tepegöz</title>
+<link rel="stylesheet" href="goz.css">
+</head>
+<body>
+<header>
+    <h1>Tepegöz</h1>
+    <p id="summary" class="summary">Waiting for the first report</p>
+    <p id="notice" class="notice" role="status" hidden></p>
+</header>
+<main>
+    <div class="scroll">
+        <table id="services">
+            <thead>
+                <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">State</th>
+                    <th scope="col" class="number">PID</th>
+                    <th scope="col" class="number">Uptime</th>
+                    <th scope="col" class="number">CPU %</th>
+                    <th scope="col" class="number">Memory</th>
+                    <th scope="col" class="number gpu">GPU %</th>
+                    <th scope="col" class="number gpu">VRAM</th>
+                    <th scope="col">Heartbeat</th>
+                    <th scope="col" class="number">Restarts</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+    <p id="restart-note" class="note" hidden>* restart to apply: a reloaded definition takes effect at the service's next start</p>
+</main>
+<script src="goz.js"></script>
+</body>
+</html>
