@@ -386,14 +386,16 @@ TEST(WebGatewayTest, ServesGozMarkFromTheGui)
     EXPECT_TRUE(Holds(page->body, "<link rel=\"icon\" type=\"image/svg+xml\" href=\"goz.svg\">"));
     EXPECT_TRUE(Holds(page->body, "<img class=\"mark\" src=\"goz.svg\""));
 
-    // The eye the header shows while no service runs.
+    // The eye the header shows while no service runs, and the script that blinks between the two.
     const httplib::Result asleep = client.Get("/goz-asleep.svg");
     ASSERT_TRUE(asleep);
     EXPECT_EQ(asleep->status, ok);
     EXPECT_EQ(asleep->get_header_value("Content-Type"), "image/svg+xml");
-    const httplib::Result app = client.Get("/app.js");
-    ASSERT_TRUE(app);
-    EXPECT_TRUE(Holds(app->body, "'goz-asleep.svg'")) << app->body;
+    EXPECT_TRUE(Holds(page->body, "<script src=\"eye.js\"></script>")) << page->body;
+    const httplib::Result eye = client.Get("/eye.js");
+    ASSERT_TRUE(eye);
+    EXPECT_EQ(eye->status, ok);
+    EXPECT_TRUE(Holds(eye->body, "readSvg('goz-asleep.svg')")) << eye->body;
 }
 
 TEST(WebGatewayTest, UnknownPathIsNotFound)
