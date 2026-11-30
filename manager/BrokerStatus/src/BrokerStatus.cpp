@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <iterator>
 #include <mutex>
 #include <optional>
@@ -302,8 +303,9 @@ std::string FormatAge(std::int64_t ms)
 class BrokerFollower::Engine
 {
 public:
-    explicit Engine(std::string endpoint)
+    Engine(std::string endpoint, std::function<void()> changed)
         : endpoint{std::move(endpoint)}
+        , changed{std::move(changed)}
     {
     }
 
@@ -418,22 +420,30 @@ private:
         }
     }
 
-    // Everything queued, so a burst of events is taken at once.
+    // Everything queued, so a burst of events is taken at once, and whoever waits is told once after it.
     void TakeWaiting(zmq::socket_t& socket)
     {
+        bool took = false;
         while (running)
         {
             std::vector<zmq::message_t> frames;
             if (!zmq::recv_multipart(socket, std::back_inserter(frames), zmq::recv_flags::dontwait).has_value())
             {
-                return;
+                break;
             }
 
-            Take(frames);
+            took = Take(frames) || took;
+        }
+
+        // Outside the mutex, so the one told can read at once.
+        if (took && changed)
+        {
+            changed();
         }
     }
 
-    void Take(const std::vector<zmq::message_t>& frames)
+    // true when a status or an event was kept, false for a message skipped or malformed.
+    bool Take(const std::vector<zmq::message_t>& frames)
     {
         BrokerMessage message{};
         std::string reason;
@@ -452,12 +462,16 @@ private:
         {
             ++snapshot.malformed;
             snapshot.lastError = std::move(reason);
+            return false;
         }
-        else if (code != ParseCode::Ok)
+
+        if (code != ParseCode::Ok)
         {
             ++snapshot.skipped;
+            return false;
         }
-        else if (message.kind == MessageKind::Status)
+
+        if (message.kind == MessageKind::Status)
         {
             TakeStatus(std::move(message.status));
         }
@@ -465,6 +479,7 @@ private:
         {
             TakeEvent(std::move(message.event));
         }
+        return true;
     }
 
     // Under the mutex.
@@ -490,6 +505,8 @@ private:
     }
 
     std::string endpoint;
+    // Called by the thread only.
+    std::function<void()> changed;
     // Made by Start, inside its catch of cppzmq's errors; it outlives the thread, which closes the socket.
     std::optional<zmq::context_t> context;
     // Start and Stop, one at a time.
@@ -503,8 +520,8 @@ private:
     std::deque<NumberedEvent> events;
 };
 
-BrokerFollower::BrokerFollower(std::string endpoint)
-    : engine{std::make_unique<Engine>(std::move(endpoint))}
+BrokerFollower::BrokerFollower(std::string endpoint, std::function<void()> changed)
+    : engine{std::make_unique<Engine>(std::move(endpoint), std::move(changed))}
 {
 }
 

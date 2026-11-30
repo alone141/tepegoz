@@ -1,0 +1,66 @@
+/* The Network view's own styles, each under .network; the rest comes from goz.css. Written for Firefox 75. */
+
+.network .tiles {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
+.network .tile {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 8px 12px;
+}
+
+.network .tile-label {
+    color: var(--dim);
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.network .tile-value {
+    display: block;
+    font-size: 20px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.network .tile-detail {
+    color: var(--dim);
+    display: block;
+    font-size: 13px;
+}
+
+/* The tiles and the connections show the last status that came; dimmed, since it is old. goz.css dims the tables
+   under .stale; the events are not old, so they stay as they are. */
+.network.stale .tile-value {
+    color: var(--dim);
+}
+
+.network.stale tbody.events {
+    opacity: 1;
+}
+
+.network .events-head {
+    align-items: center;
+    display: flex;
+    justify-content: space-between;
+    margin: 20px 0 8px;
+}
+
+.network .events-head .note {
+    margin: 0 2px;
+}
+
+.network .mono {
+    font-family: ui-monospace, "DejaVu Sans Mono", "Liberation Mono", monospace;
+    font-size: 13px;
+}
+
+.network .dim {
+    color: var(--dim);
+}

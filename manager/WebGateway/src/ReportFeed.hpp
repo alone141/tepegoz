@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -20,6 +21,9 @@ class StatusTable;
 
 namespace web_gateway
 {
+
+// Called on the following thread with the table once it has taken a report, before the streams hear of it.
+using ReportListener = std::function<void(const status_table::StatusTable&)>;
 
 // Follows the manager's health reports on a thread of its own and keeps the newest as the page's JSON. As a part
 // of the event stream it sends each new report, and how long the manager has been quiet when none comes.
@@ -71,6 +75,12 @@ public:
      */
     void AppendNew(std::uint64_t& mark, bool quiet, std::string& out) const override;
 
+    /**
+     * @brief Have @p listener called with each report taken from now on. Call before Start.
+     * @param listener Called on the following thread with the table that has just taken the report.
+     */
+    void Listen(ReportListener listener);
+
 private:
     void Follow();
     void Take(std::string_view bytes);
@@ -88,6 +98,8 @@ private:
     std::uint64_t sequence = 0;
     std::chrono::steady_clock::time_point latestAt{};
     std::vector<std::string> names;
+    // Set before Start, then only read by the following thread.
+    std::vector<ReportListener> listeners;
 };
 
 } // namespace web_gateway

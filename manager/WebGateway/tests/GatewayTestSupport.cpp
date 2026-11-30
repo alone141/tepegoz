@@ -147,6 +147,7 @@ web_gateway::Settings SettingsFor(const std::string& reports, const std::string&
     web_gateway::Settings settings{};
     settings.reports = reports;
     settings.commands = commands;
+    settings.broker = no_manager;
     settings.port = web_gateway::any_free_port;
     settings.commandTimeout = short_command_timeout;
     return settings;

@@ -96,7 +96,10 @@
 
     document.getElementById('user-change').addEventListener('click', askName);
 
-    function showView(id) {
+    // The hash names a view, and after a '/' what that view shows, such as #service/NAME.
+    function showView(hash) {
+        var slash = hash.indexOf('/');
+        var id = slash < 0 ? hash : hash.slice(0, slash);
         var chosen = null;
         views.forEach(function (view) {
             if (view.id === id) {
@@ -112,6 +115,9 @@
             view.tab.className = shown ? 'view-tab current' : 'view-tab';
             view.tab.setAttribute('aria-current', shown ? 'page' : 'false');
         });
+        if (chosen.show) {
+            chosen.show(chosen.id === id && slash >= 0 ? hash.slice(slash + 1) : '');
+        }
     }
 
     function showNotice(text) {
@@ -138,6 +144,8 @@
 
     window.Goz = {
         // A view: {id, title, element}. It is shown when its tab is chosen; the first one at the start.
+        // A view may also have show(rest), called each time it is shown with what follows "#id/" in the address,
+        // still percent-encoded, or ''.
         addView: function (view) {
             views.push(view);
         },

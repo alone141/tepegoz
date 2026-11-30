@@ -9,7 +9,8 @@
     var element = document.createElement('section');
     element.className = 'view activity';
     element.innerHTML =
-        '<p class="note">Everything started, stopped or restarted through this page, with the name given. ' +
+        '<p class="note">Everything done through this page: services started, stopped, restarted, registered, ' +
+        'changed or removed, and recordings started or stopped, each with the name given. ' +
         'The names are not checked.</p>' +
         '<div class="scroll"><table><thead><tr>' +
         '<th scope="col">Time</th><th scope="col">Name</th><th scope="col">Action</th>' +

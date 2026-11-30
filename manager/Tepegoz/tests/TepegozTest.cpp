@@ -1024,6 +1024,22 @@ TEST(TepegozTest, RegistryVersionAnswersTheProtocolVersion)
     EXPECT_EQ(Field(answered, "version"), std::to_string(service_registry::protocol_version));
 }
 
+TEST(TepegozTest, RegistryVersionTellsWhetherRemoteRegistrationIsOn)
+{
+    const ScratchFolder folder{};
+    folder.Write("main.yaml", auto_main);
+    std::unique_ptr<tepegoz::TepegozParams> params = Started(folder);
+    const Answered local = Ask(*params, {"version"});
+    ASSERT_EQ(local.status, service_registry::ReplyStatus::Ok);
+    EXPECT_EQ(Field(local, "remoteRegistration"), "false") << local.json;
+
+    folder.Write("main.yaml", "Tepegoz:\n  Mode: Auto\n  RemoteRegistration: true\nServices: []\n");
+    params = Started(folder);
+    const Answered remote = Ask(*params, {"version"});
+    ASSERT_EQ(remote.status, service_registry::ReplyStatus::Ok);
+    EXPECT_EQ(Field(remote, "remoteRegistration"), "true") << remote.json;
+}
+
 TEST(TepegozTest, RegistryWithoutASourceIsRefused)
 {
     tepegoz::TepegozParams params{};

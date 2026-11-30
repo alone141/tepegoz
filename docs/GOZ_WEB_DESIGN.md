@@ -181,6 +181,52 @@ the page folder is compiled in, so a view is added by adding its file.
 **Still the case:** the gateway takes the identity `GUI` for each command, so a Göz running at the same time
 loses its connection's identity until its next command. It is the known limit that step 6 removes.
 
+## Steps 2 to 5
+
+Done on 2026-11-30, on `feature/goz-web`: five areas built side by side by five agents, each in a worktree of its
+own, then merged here. Each area is a `*Area.cpp`, a view file and a stylesheet in the page folder, and a test
+file.
+
+| View | What it shows and does | Server |
+|---|---|---|
+| **Service** (`#service/NAME`, from a name in **Services**) | Tiles, a state band and graphs of CPU, memory, and GPU and VRAM when there are figures, over the last 1, 5 or 15 minutes | `ServiceHistory` keeps each service's last 15 minutes, up to 1,800 reports; `GET /api/history?name=` |
+| **Logs** | The manager's unit status and journal; a service's journal, its cgroup processes, and one process's own log | `GET /api/journal`, `/api/unit-status`, `/api/members`, through `JournalClient`. The page asks every 2 s with its cursor; the gateway keeps nothing per reader. |
+| **Network** | The broker's tiles, its connections with their rates and "quiet" state, and the last 500 events | `NetworkFeed` follows `BrokerStatus`, which now wakes the streams on each status; `GET /api/network` and the stream events `network` and `brokerEvents` |
+| **Registry** | Göz's service dialog: add, edit, duplicate, remove, and **Check**, a dry run | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` on `/api/registry`. A change from another machine is refused unless the manager has `RemoteRegistration: true`. |
+| **Recording** | Choose journals, start and stop, the list of recordings, downloads | `LogRecorder` writes into `--records DIR` on the manager's machine, one folder per recording, Göz's file names, stopping by itself at 1 GiB. Without `--records` recording is off. No deleting. |
+
+- **Recorded with the name:** every change of the registry (also a refused one, not a dry run), and each start
+  and stop of a recording, besides the commands.
+- **The one change to the manager:** the registry's `version` answer has `remoteRegistration`, so the gateway
+  follows the setting the running manager uses. An older manager leaves it out, and the gateway then allows no
+  change from another machine.
+- **Edit sends only the changed keys** (`PATCH`), so a service left as it was is not marked "restart to apply".
+- **The HTTP adapter** can now add headers and send a file in pieces, for downloads.
+
+**Checked** in WSL1:
+
+- **Tests:** 126 tests of the gateway and 35 of `BrokerStatus`. All 796 tests of the tree pass but for requests
+  lost to the WSL1 fault above (2 in the last full run), and so do the 12 scenarios. No warning, also under
+  `-Wall -Wextra -Wpedantic`.
+- **A real run in a current browser:** the real manager with the test services, and `tepegoz web --records`. Every
+  view showed live data:
+  - a service's graphs filled;
+  - the network page showed the heartbeat connections and their joins and leaves;
+  - **Check** in the registry dialog got the manager's answer and the file it would write;
+  - a recording of two journals started, stopped and downloaded with its file name, while two attempts at other
+    paths got 404;
+  - **Activity** listed both recording actions with the name.
+
+**Not checked:** Firefox 75; a real kernel, systemd, journald and cgroups (in WSL1 the journal server finds no
+unit and no journal, so logs and recordings stayed empty); registering, changing or removing a service for real
+through the page (only the dry run); a change from another machine.
+
+**Left:**
+
+- **The systemd unit for `tepegoz web`, and its install.** These wait for decision 2: how its account is made.
+- **`docs/USAGE.md`:** a section for the page.
+- **Step 6:** an identity of the gateway's own, and the manager's ports closed to the network.
+
 ## What Göz does today, and where each part would go
 
 "The gateway" is the `tepegoz web` process.
@@ -428,15 +474,10 @@ Decided on 2026-11-30: 1 (go ahead now), 3, 5 and 6, as each line says.
 - **Two of the clients the gateway needs are built** (2026-11-30), with tests, but not used by it yet:
   - `manager/JournalClient`, the journal server's requests on 6670 and the parsing of their answers;
   - `manager/BrokerStatus`, the broker's status and events on 6669, with message rates and the last 500 events.
-- **What is left can be built side by side,** one area each, as a new `*Area.cpp`, a part of the event stream if
-  it pushes news, and a view file in the page folder:
-  - the network manager's page, from `BrokerStatus`;
-  - logs: the manager's page, a service's **Journal**, **cgroup PIDs** and a process's log from `JournalClient`,
-    and recording on the manager's machine with downloads;
-  - the service dialog and the registry, with changes from another machine only under `RemoteRegistration`;
-  - graph history, the systemd unit for `tepegoz web`, the install and the documents.
+- **Steps 2 to 5 are done,** but for the systemd unit, the install and the usage guide; see
+  [Steps 2 to 5](#steps-2-to-5).
 - **Check the library facts again** before taking a newer version. They are from 2026-11-27, and the library
   changes fast.
 - **The stand-in for tests:** `StatusClientTest.cpp` has a `FakeManager` to start from. `gui/mock_publisher.py`
   speaks all five protocols and is the fastest way to look at a page without a manager.
-- **The decisions still open:** 2's account, 4, 7, 8, 9 and 10. None blocks the areas above.
+- **The decisions still open:** 2's account, which the systemd unit needs, then 4, 7, 8, 9 and 10.

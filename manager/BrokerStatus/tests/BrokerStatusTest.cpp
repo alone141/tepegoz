@@ -732,6 +732,52 @@ TEST(BrokerStatusTest, FollowerSkipsOtherVersionsAndTopics)
     EXPECT_EQ(snapshot.status->nowMs, 10000);
 }
 
+TEST(BrokerStatusTest, FollowerTellsOfNewsOnceItCanBeRead)
+{
+    FakeBroker broker;
+    const broker_status::BrokerFollower* reader = nullptr;
+    std::atomic<std::uint64_t> eventsWhenTold{0};
+    broker_status::BrokerFollower follower{broker.endpoint, [&reader, &eventsWhenTold]
+        {
+            eventsWhenTold = reader->Latest().lastEvent;
+        }};
+    reader = &follower;
+    ASSERT_EQ(follower.Start(), broker_status::StartCode::Ok);
+    ASSERT_TRUE(broker.Join(follower, StatusJson(10000, 0, 0)));
+    broker.Publish({"event", EventJson("joined", "A", "joined from 127.0.0.1:40000")});
+    EXPECT_TRUE(WaitUntil([&eventsWhenTold] { return eventsWhenTold == 1; }));
+}
+
+TEST(BrokerStatusTest, FollowerDoesNotTellOfMessagesItDoesNotKeep)
+{
+    FakeBroker broker;
+    const broker_status::BrokerFollower* reader = nullptr;
+    std::atomic<int> told{0};
+    std::atomic<std::uint64_t> eventsWhenTold{0};
+    broker_status::BrokerFollower follower{broker.endpoint, [&reader, &told, &eventsWhenTold]
+        {
+            ++told;
+            eventsWhenTold = reader->Latest().lastEvent;
+        }};
+    reader = &follower;
+    ASSERT_EQ(follower.Start(), broker_status::StartCode::Ok);
+    ASSERT_TRUE(broker.Join(follower, StatusJson(10000, 0, 0)));
+    // Once the follower has told of this event, it has told of every status Join published before it.
+    broker.Publish({"event", EventJson("joined", "A", "joined from 127.0.0.1:40000")});
+    ASSERT_TRUE(WaitUntil([&eventsWhenTold] { return eventsWhenTold == 1; }));
+    const int before = told;
+
+    broker.Publish({"status", Replaced(StatusJson(11000, 0, 0), R"("totals":)", R"("sums":)")});
+    broker.Publish({"status", R"({"version":2,"now":20000})"});
+    ASSERT_TRUE(WaitUntil([&follower]
+        {
+            const broker_status::Snapshot snapshot = follower.Latest();
+            return snapshot.malformed == 1 && snapshot.skipped == 1;
+        }));
+    std::this_thread::sleep_for(publish_step);
+    EXPECT_EQ(told, before);
+}
+
 TEST(BrokerStatusTest, StartTwiceReturnsAlreadyStarted)
 {
     FakeBroker broker;

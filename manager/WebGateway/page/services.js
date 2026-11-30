@@ -107,6 +107,9 @@
         columns.forEach(function (column) {
             cells[column.key] = row.appendChild(document.createElement('td'));
         });
+        // The name leads to the service's own view.
+        var link = cells.name.appendChild(document.createElement('a'));
+        link.href = '#service/' + encodeURIComponent(name);
         var buttons = {};
         ['start', 'stop', 'restart'].forEach(function (command) {
             var button = document.createElement('button');
@@ -120,7 +123,7 @@
             cells.actions.appendChild(button);
         });
         cells.actions.className = 'actions';
-        return {row: row, cells: cells, buttons: buttons, service: null};
+        return {row: row, cells: cells, buttons: buttons, link: link, service: null};
     }
 
     function showRow(name) {
@@ -138,7 +141,7 @@
         var cells = entry.cells;
         var text = service.text;
         entry.service = service;
-        setText(cells.name, service.restartToApply ? service.name + ' *' : service.name);
+        setText(entry.link, service.restartToApply ? service.name + ' *' : service.name);
         setClass(cells.name, 'name');
         setText(cells.state, service.state);
         setClass(cells.state, 'state state-' + service.state.toLowerCase());

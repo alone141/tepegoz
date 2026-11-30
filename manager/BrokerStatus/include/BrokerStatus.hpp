@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -180,10 +181,14 @@ class BrokerFollower
 {
 public:
     /**
-     * @brief Keep the endpoint. Nothing is opened before Start.
+     * @brief Keep the endpoint, and whom to tell when something new has come. Nothing is opened before Start.
      * @param endpoint Where the broker publishes, such as default_status_endpoint.
+     * @param changed Called on the follower's thread after it took new statuses or events, once Latest and
+     *        EventsAfter return them: once for each burst, and not for messages skipped or malformed. Empty for
+     *        nobody. It must return soon and must not call Stop.
      */
-    explicit BrokerFollower(std::string endpoint = std::string{default_status_endpoint});
+    explicit BrokerFollower(std::string endpoint = std::string{default_status_endpoint},
+                            std::function<void()> changed = {});
 
     /**
      * @brief Stop following and close the socket.

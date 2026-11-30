@@ -146,7 +146,8 @@ status_client::Endpoints LocalManager()
 
 // Serves the page until interrupted. It takes the reports of the manager on this machine and sends it the page's
 // commands.
-int ServeWeb(int port, const std::string& listenAddress, const std::vector<std::string>& hostNames)
+int ServeWeb(int port, const std::string& listenAddress, const std::vector<std::string>& hostNames,
+             const std::string& recordsFolder)
 {
     if (port < 1 || port > 65535)
     {
@@ -158,6 +159,11 @@ int ServeWeb(int port, const std::string& listenAddress, const std::vector<std::
     settings.port = port;
     settings.listenAddress = listenAddress;
     settings.extraHostNames = hostNames;
+    // Absolute, so the folder the gateway prints and writes into does not depend on where it was started.
+    std::error_code noFolder{};
+    const std::filesystem::path records = recordsFolder.empty() ? std::filesystem::path{}
+                                                                 : std::filesystem::absolute(recordsFolder, noFolder);
+    settings.recordsFolder = noFolder ? recordsFolder : records.lexically_normal().string();
     if (web_gateway::ServeUntilSignalled(settings) == web_gateway::StartCode::Ok)
     {
         return 0;
@@ -187,10 +193,12 @@ void PrintHelp(const cxxopts::Options& options)
         << "  generate   Generates an example config (tepegoz.yaml)\n"
         << "  reload     The running manager reads its configuration again: it adds new services, removes\n"
         << "             deleted ones, and a changed one takes its new definition at its next start\n"
-        << "  web        Serves a page with every service to a browser, at http://127.0.0.1:6672/: their\n"
-        << "             live table, start, stop and restart, and who did what. --port N serves it on\n"
-        << "             another port; --listen 0.0.0.0 to other machines too, with --host NAME for a\n"
-        << "             name of this machine the browsers use. The page asks for a name, not a password\n"
+        << "  web        Serves a page about every service to a browser, at http://127.0.0.1:6672/: the\n"
+        << "             live table, a service's graphs, logs, the network manager, start, stop and\n"
+        << "             restart, registering services, and who did what. --port N serves it on another\n"
+        << "             port; --listen 0.0.0.0 to other machines too, with --host NAME for a name of this\n"
+        << "             machine the browsers use. The page asks for a name, not a password. --records DIR\n"
+        << "             lets the page record logs into DIR on this machine and download them\n"
         << "\n"
         << "Registering services (the running manager writes each one to a file in services.d):\n"
         << "  add NAME EXECUTABLE [ARG...]  Register a service and start it. Words of the program that start\n"
@@ -335,6 +343,8 @@ int ParseInputFlags(const int& argc, char**& argv, std::string& configPath)
          cxxopts::value<std::string>()->default_value(std::string{web_gateway::default_listen_address}))
         ("host", "With web: one more name the page may be reached by; can be repeated",
          cxxopts::value<std::vector<std::string>>())
+        ("records", "With web: the folder the page records logs into, a folder for each recording; without it "
+                    "recording is off", cxxopts::value<std::string>()->default_value(""))
         ("c,config", "Path to the YAML config file", cxxopts::value<std::string>()->default_value(""));
     //("ctl-endpoint", "ZMQ control endpoint (ipc://... or tcp://...)", cxxopts::value<std::string>()->default_value(""))
     //("log-level", "trace|debug|info|warn|error", cxxopts::value<std::string>()->default_value("info"))
@@ -406,7 +416,8 @@ int ParseInputFlags(const int& argc, char**& argv, std::string& configPath)
     {
         const std::vector<std::string> hostNames =
             result.count("host") ? result["host"].as<std::vector<std::string>>() : std::vector<std::string>{};
-        return ServeWeb(result["port"].as<int>(), result["listen"].as<std::string>(), hostNames);
+        return ServeWeb(result["port"].as<int>(), result["listen"].as<std::string>(), hostNames,
+                        result["records"].as<std::string>());
     }
     else if (cmd == "generate")
     {

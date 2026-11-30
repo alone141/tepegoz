@@ -4,13 +4,18 @@
 #include "CommandSender.hpp"
 #include "EventStream.hpp"
 #include "HttpServer.hpp"
+#include "JournalClient.hpp"
+#include "NetworkFeed.hpp"
+#include "LogRecorder.hpp"
 #include "ReportFeed.hpp"
+#include "ServiceHistory.hpp"
 #include "ServiceRegistry.hpp"
 #include "StatusTable.hpp"
 
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cctype>
+#include <chrono>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
@@ -414,7 +419,11 @@ public:
         , feed{this->settings.reports, MachineName(), signal}
         , actions{signal}
         , sender{this->settings.commands, this->settings.commandTimeout}
-        , stream{signal, std::vector<const StreamPart*>{&feed, &actions}}
+        , journal{this->settings.journal, this->settings.journalTimeout}
+        , network{this->settings.broker, signal}
+        , recorder{RecorderSettings{.folder = this->settings.recordsFolder, .journal = this->settings.journal}, signal}
+        , stream{signal, std::vector<const StreamPart*>{&feed, &actions, &network.StatusPart(), &network.EventPart(),
+                                                         &recorder}}
         , http{ServerSettings{this->settings.listenAddress, this->settings.port,
                               HostNames(this->settings.listenAddress, this->settings.extraHostNames),
                               static_cast<std::size_t>(max_streams)}}
@@ -422,6 +431,15 @@ public:
         AddStatusArea(http, feed, stream);
         AddCommandArea(http, feed, sender, actions);
         AddActivityArea(http, actions);
+        feed.Listen([this](const status_table::StatusTable& table)
+            {
+                history.Add(table, std::chrono::steady_clock::now());
+            });
+        AddServiceArea(http, history);
+        AddLogArea(http, journal);
+        AddNetworkArea(http, network);
+        AddRecordArea(http, feed, recorder, actions);
+        AddRegistryArea(http, this->settings, actions);
     }
 
     ~Engine()
@@ -448,6 +466,8 @@ public:
 
         started = true;
         feed.Start();
+        network.Start();
+        recorder.Start();
         return StartCode::Ok;
     }
 
@@ -463,6 +483,9 @@ public:
         signal.Close();
         http.Stop();
         feed.Stop();
+        network.Stop();
+        // After the server: no request can start a recording any more. A running one gets its last read.
+        recorder.Stop();
     }
 
     int Port() const
@@ -476,8 +499,13 @@ private:
     ReportFeed feed;
     ActionLog actions;
     CommandSender sender;
+    journal_client::JournalClient journal;
+    NetworkFeed network;
+    LogRecorder recorder;
     EventStream stream;
     HttpServer http;
+    // Filled on the feed's thread, which Stop ends before any member goes.
+    ServiceHistory history;
     bool started = false;
     bool stopped = false;
 };
@@ -532,8 +560,13 @@ StartCode ServeUntilSignalled(const Settings& settings)
               << settings.reports << ". Ctrl+C stops it." << std::endl;
     if (!IsLoopback(settings.listenAddress))
     {
-        std::cout << "Anyone who reaches this port can see the services and start, stop and restart them. The name "
+        std::cout << "Anyone who reaches this port can see the services and their logs, start, stop and restart them, "
+                  << "and record logs; registering follows RemoteRegistration. The name "
                   << "the page asks for is recorded with each action, not checked." << std::endl;
+    }
+    if (!settings.recordsFolder.empty())
+    {
+        std::cout << "Recordings of logs go into " << settings.recordsFolder << ", a folder for each." << std::endl;
     }
 
     int signum = 0;

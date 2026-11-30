@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace web_gateway
@@ -42,6 +43,10 @@ struct HttpResponse
     int status = 200;
     std::string contentType;
     std::string body;
+    // More headers, such as Content-Disposition for a download.
+    std::vector<std::pair<std::string, std::string>> headers{};
+    // When set, the body is this file instead, read as it is sent, so a large file is not held in memory.
+    std::string filePath{};
 };
 
 using HttpHandler = std::function<void(const HttpRequest&, HttpResponse&)>;

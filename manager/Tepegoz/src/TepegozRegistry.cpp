@@ -233,6 +233,7 @@ service_registry::Reply ReplyVersion(const TepegozParams& params)
     service_registry::JsonObject object = Header(service_registry::Operation::Version);
     object.AddText("message", "service registry, protocol version " + std::to_string(service_registry::protocol_version));
     object.AddText("folder", params.source.DropInFolder().string());
+    object.AddFlag("remoteRegistration", params.remoteRegistration);
     return service_registry::Reply{service_registry::ReplyStatus::Ok, object.Text()};
 }
 

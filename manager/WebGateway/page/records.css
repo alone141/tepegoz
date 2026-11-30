@@ -1,0 +1,22 @@
+/* The Recording view. Written for Firefox 75: nothing newer than that is used. */
+
+.records-choice label {
+    align-items: center;
+    cursor: pointer;
+    display: inline-flex;
+    gap: 8px;
+}
+
+.records-state {
+    margin: 12px 2px 0;
+}
+
+.records-heading {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 32px 2px 10px;
+}
+
+.records-list a {
+    color: var(--accent);
+}

@@ -319,7 +319,7 @@ object]` back:
 
 | Operation | Parameters | `ok` object, besides `version`, `operation` and `message` |
 |---|---|---|
-| `version` | none | `folder`: the `services.d` folder |
+| `version` | none | `folder`: the `services.d` folder, and `remoteRegistration`: the manager's `RemoteRegistration` (a manager before 2026-11-30 leaves it out) |
 | `list` | none | `folder`, and `services`: one object per service, below |
 | `show` | `name` | `name`, `origin`, `file`, `enabled`, `definition` (the service's keys as a JSON object), `yaml`, and the run state. For a file of `services.d` that is skipped: `definition` is `null`, with `problem` and `fileText` |
 | `add` | `name`, `definition`, `start` (default true), `dryRun` | `name`, `outcome`, `file`, `yaml`, `reload` |

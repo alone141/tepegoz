@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -109,6 +110,11 @@ void ReportFeed::AppendNew(std::uint64_t& mark, bool quiet, std::string& out) co
     out += QuietEvent(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - latestAt));
 }
 
+void ReportFeed::Listen(ReportListener listener)
+{
+    listeners.push_back(std::move(listener));
+}
+
 void ReportFeed::Take(std::string_view bytes)
 {
     std::vector<status_table::ServiceSample> report{};
@@ -118,6 +124,11 @@ void ReportFeed::Take(std::string_view bytes)
     }
 
     table->Update(report);
+    for (const ReportListener& listener : listeners)
+    {
+        listener(*table);
+    }
+
     std::string json = ServicesJson(*table, machine);
     std::vector<std::string> reported{};
     for (const status_table::ServiceSample& sample : report)

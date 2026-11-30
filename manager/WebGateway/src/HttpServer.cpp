@@ -139,6 +139,18 @@ public:
             }
 
             response.status = answer.status;
+            for (const std::pair<std::string, std::string>& header : answer.headers)
+            {
+                response.set_header(header.first, header.second);
+            }
+
+            if (!answer.filePath.empty())
+            {
+                response.set_file_content(answer.filePath,
+                                          answer.contentType.empty() ? std::string{text_type} : answer.contentType);
+                return;
+            }
+
             response.set_content(answer.body, answer.contentType.empty() ? std::string{text_type} : answer.contentType);
         };
 

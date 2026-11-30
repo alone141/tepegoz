@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,6 +17,10 @@ namespace web_gateway
 
 constexpr std::string_view default_reports_endpoint = "tcp://127.0.0.1:6667";
 constexpr std::string_view default_commands_endpoint = "tcp://127.0.0.1:5557";
+constexpr std::string_view default_journal_endpoint = "tcp://127.0.0.1:6670";
+// Where the network manager, the broker, publishes its status and events.
+constexpr std::string_view default_broker_endpoint = "tcp://127.0.0.1:6669";
+constexpr std::string_view default_registry_endpoint = "tcp://127.0.0.1:6671";
 // This machine only, unless the gateway is told to listen on another address.
 constexpr std::string_view default_listen_address = "127.0.0.1";
 constexpr int default_port = 6672;
@@ -27,6 +32,10 @@ constexpr int max_streams = 16;
 constexpr std::chrono::milliseconds quiet_period{1000};
 // How long a command waits for the manager's answer, as in Göz.
 constexpr std::chrono::milliseconds default_command_timeout{10000};
+// How long a read of the logs waits for the journal server, which gives journalctl 5 s, as in Göz.
+constexpr std::chrono::milliseconds default_journal_timeout{7000};
+// How long a request to the service registry waits for its answer, as tepegoz add and the others do.
+constexpr std::chrono::milliseconds default_registry_timeout{10000};
 // The request header with the name the person gave, percent-encoded UTF-8. A request that changes something must
 // have it. A browser sends such a header only to the page's own server, which is also what keeps other sites out.
 constexpr std::string_view user_header = "X-Tepegoz-User";
@@ -39,11 +48,19 @@ struct Settings
 {
     std::string reports{default_reports_endpoint};
     std::string commands{default_commands_endpoint};
+    std::string journal{default_journal_endpoint};
+    std::string broker{default_broker_endpoint};
     std::string listenAddress{default_listen_address};
     // More names the page may be reached by, besides this machine's own; see HostNames.
     std::vector<std::string> extraHostNames;
     int port = default_port;
     std::chrono::milliseconds commandTimeout = default_command_timeout;
+    std::chrono::milliseconds journalTimeout = default_journal_timeout;
+    // The folder that holds the recordings of logs, a folder for each. Empty: recording is off.
+    std::string recordsFolder;
+    // The manager's service registry, which the page registers services through.
+    std::string registry{default_registry_endpoint};
+    std::chrono::milliseconds registryTimeout = default_registry_timeout;
 };
 
 enum class StartCode
@@ -97,6 +114,21 @@ bool IsOwnHost(std::string_view host, const std::vector<std::string>& names, int
  *         character; TooLong beyond max_user_bytes.
  */
 UserCode ReadUser(std::string_view header, std::string& out);
+
+/**
+ * @brief Read the manager's RemoteRegistration from the service registry's answer to version.
+ * @param versionJson The answer's JSON object.
+ * @return Its remoteRegistration, or std::nullopt when it has none, as the answer of a manager older than the page.
+ */
+std::optional<bool> RemoteRegistrationOf(std::string_view versionJson);
+
+/**
+ * @brief Tell whether a request from an address may change what the service registry holds.
+ * @param remoteAddress Where the request came from, as the server saw it.
+ * @param remoteRegistration The manager's RemoteRegistration.
+ * @return true from this machine, whatever the setting; from any other address only with @p remoteRegistration.
+ */
+bool RegistryChangeAllowed(std::string_view remoteAddress, bool remoteRegistration);
 
 // Serves the page and the manager's reports over HTTP, and passes the page's commands to the manager. It follows
 // the reports on a thread of its own.

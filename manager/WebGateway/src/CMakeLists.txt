@@ -31,6 +31,13 @@ add_library(web_gateway STATIC
     StatusArea.cpp
     CommandArea.cpp
     ActivityArea.cpp
+    ServiceHistory.cpp
+    ServiceArea.cpp
+    LogArea.cpp
+    NetworkFeed.cpp
+    NetworkArea.cpp
+    LogRecorder.cpp
+    RecordArea.cpp
     ${page_source})
 target_include_directories(web_gateway PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../include)
 # The private headers, and PageFiles.hpp for the written PageFiles.cpp in the build folder.
@@ -38,4 +45,10 @@ target_include_directories(web_gateway PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # The command layout is a header-only struct of Tepegoz; its library is not needed.
 target_include_directories(web_gateway PRIVATE $<TARGET_PROPERTY:Tepegoz,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(web_gateway
-    PRIVATE status_client status_table service_registry cppzmq-static cpp_httplib Threads::Threads)
+    PRIVATE status_client status_table service_registry journal_client cppzmq-static cpp_httplib Threads::Threads)
+# The network manager's page follows the broker's status and events.
+target_link_libraries(web_gateway PRIVATE broker_status)
+
+# The service registry's area: it asks the registry with RegistryClient and reads the answers with ConfigSection.
+target_sources(web_gateway PRIVATE RegistryArea.cpp)
+target_link_libraries(web_gateway PRIVATE registry_client config_section)

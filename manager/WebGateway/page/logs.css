@@ -1,0 +1,123 @@
+/* The Logs view. Written for Firefox 75, as goz.css. A journal is shown as Göz shows it: light text on a dark ground
+   in both themes, the lines of each process in the next colour of Göz's palette, and lines without a pid in grey. */
+
+.logs h2 {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 20px 2px 4px;
+}
+
+.logs .note {
+    margin: 4px 2px 8px;
+}
+
+.logs .note.failed {
+    color: var(--unhealthy);
+}
+
+.log-target {
+    align-items: baseline;
+    display: flex;
+    gap: 8px;
+}
+
+.log-target label {
+    font-weight: 600;
+}
+
+.log-target select {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--text);
+    font: inherit;
+    padding: 4px 8px;
+}
+
+.log,
+.unit-status {
+    background: #1a1a1a;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    box-sizing: border-box;
+    font: 13px/1.4 "DejaVu Sans Mono", "Ubuntu Mono", Menlo, Consolas, monospace;
+    margin: 0;
+    overflow: auto;
+    padding: 8px 10px;
+    resize: vertical;
+}
+
+.log {
+    color: #c8e6c9;
+    height: 420px;
+}
+
+.unit-status {
+    color: #dddddd;
+    height: 200px;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+/* Long lines wrap anywhere, as in Göz. */
+.log .line {
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.log .none,
+.log .no-pid {
+    color: #888888;
+}
+
+.log .pid-0 {
+    color: #4dd0e1;
+}
+
+.log .pid-1 {
+    color: #ffd54f;
+}
+
+.log .pid-2 {
+    color: #81c784;
+}
+
+.log .pid-3 {
+    color: #f48fb1;
+}
+
+.log .pid-4 {
+    color: #64b5f6;
+}
+
+.log .pid-5 {
+    color: #ffb74d;
+}
+
+.log .pid-6 {
+    color: #ce93d8;
+}
+
+.log .pid-7 {
+    color: #ff8a65;
+}
+
+.log .pid-8 {
+    color: #aed581;
+}
+
+.log .pid-9 {
+    color: #4fc3f7;
+}
+
+.process-head {
+    align-items: baseline;
+    display: flex;
+    gap: 8px;
+}
+
+.logs td.cmdline {
+    color: var(--dim);
+    white-space: normal;
+    word-break: break-all;
+}

@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tepegöz</title>
 <link rel="stylesheet" href="goz.css">
+<link rel="stylesheet" href="service.css">
+<link rel="stylesheet" href="logs.css">
+<link rel="stylesheet" href="network.css">
+<link rel="stylesheet" href="records.css">
+<link rel="stylesheet" href="registry.css">
 </head>
 <body>
 <header class="top">
@@ -24,8 +29,8 @@
 <div id="name-box" class="overlay" hidden>
     <form id="name-form" class="name-form" novalidate>
         <h2>Who is this?</h2>
-        <p>Your name is recorded with everything you start, stop or restart here, so that others can see who did
-            what. It is not checked.</p>
+        <p>Your name is recorded with everything you do here: starting, stopping or restarting a service,
+            registering or changing one, and recording logs. Others can then see who did what. It is not checked.</p>
         <label for="name-input">Your name</label>
         <input id="name-input" name="name" type="text" autocomplete="name" spellcheck="false">
         <p id="name-problem" class="problem" hidden></p>
@@ -37,6 +42,11 @@
 </div>
 <script src="app.js"></script>
 <script src="services.js"></script>
+<script src="service.js"></script>
+<script src="logs.js"></script>
+<script src="network.js"></script>
+<script src="registry.js"></script>
+<script src="records.js"></script>
 <script src="activity.js"></script>
 </body>
 </html>
