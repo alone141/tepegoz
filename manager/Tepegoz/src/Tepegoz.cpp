@@ -440,7 +440,7 @@ std::unique_ptr<TepegozParams> Tepegoz::GenerateConfig(const config_section::Con
         const int loaded = process.UpdateArgs(section);
         if (loaded == -2)
         {
-            problems.push_back(label + ": ProcessName is reserved (pm, all, BPM, PMC, GUI) or contains '/'; service ignored");
+            problems.push_back(label + ": ProcessName is reserved (pm, all, BPM, PMC, GUI, WEB) or contains '/'; service ignored");
             continue;
         }
         if (loaded == -3)
@@ -817,8 +817,10 @@ bool Tepegoz::ProcessMessage(const std::vector<zmq::message_t>& messages)
     if (messages.size() < 2) return false;
 
     const auto& receivedFrom = messages[0].to_string_view();
-    if (receivedFrom == comm::command_server_id ||
-        receivedFrom == comm::gui_id)
+    // Commands come from the command line (PMC), Göz (GUI) and the web page (WEB). Göz and the web page are answered,
+    // each on its own identity; the command line follows a command in the health reports instead.
+    const bool answered = receivedFrom == comm::gui_id || receivedFrom == comm::web_id;
+    if (receivedFrom == comm::command_server_id || answered)
     {
         const auto& payload = messages[1];
         if (payload.size() == 0) return false;
@@ -835,7 +837,7 @@ bool Tepegoz::ProcessMessage(const std::vector<zmq::message_t>& messages)
 
 
             auto result = reinterpret_cast<char*>(&version);
-            listener.send(zmq::buffer(comm::gui_id), zmq::send_flags::sndmore);
+            listener.send(zmq::buffer(receivedFrom), zmq::send_flags::sndmore); // whoever asked
             listener.send(zmq::buffer(result, sizeof(VersionReport)), zmq::send_flags::none);
             return true;
         }
@@ -847,7 +849,7 @@ bool Tepegoz::ProcessMessage(const std::vector<zmq::message_t>& messages)
             const ReloadReport report = Reload(*processParams, retiring);
             if (FixedString(message.args, sizeof(message.args)) != reload_without_reply)
             {
-                listener.send(zmq::buffer(receivedFrom), zmq::send_flags::sndmore); // the sender: PMC or GUI
+                listener.send(zmq::buffer(receivedFrom), zmq::send_flags::sndmore); // the sender: PMC, GUI or WEB
                 listener.send(zmq::buffer(&report, sizeof(report)), zmq::send_flags::none);
             }
             return true;
@@ -859,9 +861,9 @@ bool Tepegoz::ProcessMessage(const std::vector<zmq::message_t>& messages)
             std::memcpy(&message, payload.data(), std::min(payload.size(), sizeof(message)));
             auto reply = ApplyCommandServerMessage(message);
             auto resultString = std::to_string(reply);
-            if (messages[0].to_string_view() == comm::gui_id)
+            if (answered)
             {
-                listener.send(zmq::buffer(comm::gui_id), zmq::send_flags::sndmore);
+                listener.send(zmq::buffer(receivedFrom), zmq::send_flags::sndmore);
                 listener.send(zmq::buffer(resultString, 1), zmq::send_flags::none);
             }
             return true;

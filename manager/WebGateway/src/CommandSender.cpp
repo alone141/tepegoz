@@ -6,6 +6,7 @@
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -68,13 +69,15 @@ CommandAnswer CommandSender::Send(ServiceCommand command, std::string_view servi
     message.command = WireCommand(command);
     std::memcpy(message.serviceName, service.data(), service.size());
 
+    // One at a time: a second connection under the identity would take it over, and with it the first's answer.
+    const std::lock_guard<std::mutex> lock{sending};
     bool sent = false;
     try
     {
         // A new connection for each command takes the identity over from any connection that holds it, as Göz does,
         // so an answer cannot go to a connection a firewall dropped without a word.
         zmq::socket_t socket{context->zmqContext, zmq::socket_type::dealer};
-        socket.set(zmq::sockopt::routing_id, tepegoz::comm::gui_id);
+        socket.set(zmq::sockopt::routing_id, tepegoz::comm::web_id);
         // Refuse the send while the broker cannot be reached, instead of queueing it for whenever it comes back.
         socket.set(zmq::sockopt::immediate, 1);
         socket.set(zmq::sockopt::sndtimeo, send_timeout_ms);

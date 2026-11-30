@@ -323,7 +323,7 @@ Each entry is one service. `ProcessName` and `ExecutablePath` are required; ever
 
 | Key | Default | Meaning |
 |---|---|---|
-| `ProcessName` | (required) | The service's name, used in commands, logs, `DependsOn` and heartbeats. Not `pm`, `all`, `BPM`, `PMC` or `GUI`, and no `/`. At most 31 bytes, or commands cannot name it. |
+| `ProcessName` | (required) | The service's name, used in commands, logs, `DependsOn` and heartbeats. Not `pm`, `all`, `BPM`, `PMC`, `GUI` or `WEB`, and no `/`. At most 31 bytes, or commands cannot name it. |
 | `ExecutablePath` | (required) | Absolute path of the program. |
 | `Enabled` | `true` | `false` keeps the entry in the file but ignores it completely. |
 | `Args` | none | The arguments. A list (`[--port, 9000]`) keeps an argument with spaces whole; a text (`--port 9000`) is split at spaces. |
@@ -488,7 +488,7 @@ What the manager does with a request:
   service that does not exist, a cycle. Problems the configuration has already, in other services, do not block
   a request. A refused request writes nothing.
 - **Names:** a registered service's name is also its file name: 1 to 31 letters, digits, `_`, `-` and `.`, not
-  starting with a dot, and not `pm`, `all`, `BPM`, `PMC` or `GUI`. A name the main file or `services.d` has
+  starting with a dot, and not `pm`, `all`, `BPM`, `PMC`, `GUI` or `WEB`. A name the main file or `services.d` has
   already cannot be added.
 - **Only registered services change:** services of the main file can be shown and listed. Changing or removing
   one needs an edit of the main file.
@@ -895,7 +895,7 @@ browser.
 
 | Port | Direction | Used by | Content |
 |---|---|---|---|
-| 5557 | Clients connect to the manager | Services (heartbeats), the command line, the GUI | Message broker (ZeroMQ ROUTER) |
+| 5557 | Clients connect to the manager | Services (heartbeats), the command line, the GUI, the web page's gateway | Message broker (ZeroMQ ROUTER) |
 | 6667 | Clients subscribe | GUI, `status`, `tpz_watch` | Detailed health reports, every 500 ms and at once when a service's state changes |
 | 6669 | Clients subscribe | GUI | Broker status every second, and broker events (JSON) |
 | 6670 | Clients connect to the manager | GUI | Journal server |

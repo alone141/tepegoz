@@ -12,11 +12,11 @@ Managers from before GPU reporting sent 128-byte reports. A payload that fits bo
 sizes (9 x 128 = 8 x 144 bytes) is told apart by the GPU fields: memory is 0 unless SAMPLED.
 
 === Commands (ZMQ DEALER → ROUTER) ===
-Identity set to b"GUI" (GUI_IDENTITY); the C++ CLI uses b"PMC"
+Identity set to b"GUI" (GUI_IDENTITY); the C++ CLI uses b"PMC", and the web page b"WEB"
 Multipart:
   frame 0 : b"BPM"
   frame 1 : packed CommandMessage (65 bytes)
-The manager answers a command from b"GUI" with [b"BPM"][b"1" accepted | b"0" refused].
+The manager answers a command from b"GUI" or b"WEB" with [b"BPM"][b"1" accepted | b"0" refused].
 RELOAD_CONFIG (83) is answered to whoever sent it, unless Args is "no-reply", with a packed
 16-byte ReloadReport: command (83), result (0 applied, else why it was refused), then
 little-endian uint16 counts added, removed, changed, kept, skipped, unchanged, and 2 reserved bytes.
@@ -232,6 +232,9 @@ def format_bytes(n: int) -> str:
 # The manager's gui_id: commands from it are answered, and it does not clash
 # with the C++ CLI, which connects as b"PMC".
 GUI_IDENTITY = b"GUI"
+# The manager's web_id: the web page's gateway (tepegoz web) sends as b"WEB", so it and
+# the GUI never take each other's connection over.
+WEB_IDENTITY = b"WEB"
 
 
 class CommandEnum(IntEnum):

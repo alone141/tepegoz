@@ -15,7 +15,7 @@
     // Older spellings the manager still reads. The form reads them, and writes the new one only for a changed value.
     var aliases = {EnvironmentVariables: ['EnviromentVariables']};
     var namePattern = /^[A-Za-z0-9_.-]{1,31}$/;
-    var reservedNames = ['pm', 'all', 'BPM', 'PMC', 'GUI'];
+    var reservedNames = ['pm', 'all', 'BPM', 'PMC', 'GUI', 'WEB'];
     // As Python's shlex.quote: an argument with any other character is quoted.
     var unsafeInArgument = /[^\w@%+=:,.\/-]/;
     var blank = /[ \t\r\n]/;
@@ -443,7 +443,7 @@
             return 'A name cannot start with a dot';
         }
         if (reservedNames.indexOf(name) >= 0) {
-            return 'pm, all, BPM, PMC and GUI are reserved';
+            return 'pm, all, BPM, PMC, GUI and WEB are reserved';
         }
         return '';
     }

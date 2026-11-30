@@ -56,7 +56,7 @@ Tepegoz:
 # Put a value in quotes when it has two spaces in a row ("a  b").
 Services:
   # MUST: name used for logging, on the DependsOn lists and in commands.
-  # pm, all, BPM, PMC and GUI are reserved, and the name cannot contain '/'.
+  # pm, all, BPM, PMC, GUI and WEB are reserved, and the name cannot contain '/'.
   - ProcessName: keepalive
     # MUST: path of the executable. Must be an absolute path.
     ExecutablePath: /opt/app/bin/keepalive

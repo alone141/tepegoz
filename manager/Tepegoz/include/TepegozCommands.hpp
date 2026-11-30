@@ -73,6 +73,8 @@ namespace comm
 
 constexpr std::string_view command_server_id = "PMC";
 constexpr std::string_view gui_id = "GUI";
+// The web page's gateway (tepegoz web): a name of its own, so that it and Göz never take each other's connection.
+constexpr std::string_view web_id = "WEB";
 inline const std::string tepegoz_id = "BPM"; // std::string so that it can be logged
 inline const char* command_server_port = "tcp://localhost:5557";
 inline const char* health_publish_port_detailed = "tcp://*:6667";

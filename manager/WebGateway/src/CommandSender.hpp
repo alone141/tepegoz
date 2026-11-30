@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -24,8 +25,10 @@ enum class CommandAnswer
     NotSent,
 };
 
-// Sends the page's commands to the manager's broker as Göz does: with the identity GUI, which the manager answers
-// with accepted or refused, on a new connection for each command. Safe to use from several threads at once.
+// Sends the page's commands to the manager's broker with the identity WEB, which the manager answers with accepted or
+// refused, on a new connection for each command, as Göz does with its own identity GUI. The two never take each
+// other's connection over. Safe to use from several threads at once: one command is sent at a time, since two
+// connections with one identity would take each other over too.
 class CommandSender
 {
 public:
@@ -42,7 +45,7 @@ public:
     CommandSender& operator=(const CommandSender&) = delete;
 
     /**
-     * @brief Send a command for one service and wait for the manager's answer.
+     * @brief Send a command for one service and wait for the manager's answer, after any command sent before.
      * @param command The command.
      * @param service The service's ProcessName, at most 31 bytes.
      * @return CommandAnswer::Accepted or Refused as the manager answered; NoAnswer when none came in time; NotSent
@@ -56,6 +59,8 @@ private:
     std::string endpoint;
     std::chrono::milliseconds timeout;
     std::unique_ptr<Context> context;
+    // mutable: held while Send waits for an answer, which changes nothing the caller sees.
+    mutable std::mutex sending;
 };
 
 } // namespace web_gateway

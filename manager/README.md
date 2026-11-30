@@ -236,6 +236,10 @@ targets `ProcessManager`, `ProcessManagerApp` and `process_manager_tests` are `T
   `Hosts`), set where recordings go (`Records`, by default `/var/lib/tepegoz/records`), or turn it off
   (`Enabled: false`). Port 6672 must be free, and open in the firewall for other machines. The page is plain
   HTTP. cpp-httplib 0.67.0 is bundled for it, under `third_party/cpp-httplib/`.
+- **`WEB` is a reserved name now,** as `GUI` is: the web page sends its commands under it, so that it and Göz never
+  take each other's command connection over. A configuration that has a service called `WEB` has it ignored, with
+  a problem, and the registry refuses the name; rename such a service before upgrading. The manager answers
+  commands from `WEB` as from `GUI`, and sends version information to whoever asked instead of always to `GUI`.
 - **Installers:** configured with `-DTEPEGOZ_PACKAGING=ON`, `cmake --build BUILD --target installers` makes
   `tepegoz_VERSION_amd64.deb` for Ubuntu and Debian and the self-extracting `tepegoz-VERSION-linux-x86_64.run`
   for any Linux with systemd. Both install what `cmake --install` does, without the test programs. They put the

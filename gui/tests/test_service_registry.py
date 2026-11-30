@@ -293,8 +293,8 @@ class RepliesTest(unittest.TestCase):
         ], "cam")
         self.assertEqual(sorted(fields), ["", "DependsOn", "ExecutablePath", "MaxRestarts"])
         self.assertEqual(fields[""], ["something else entirely"])
-        self.assertEqual(sr.problem_fields("'pm' is reserved: pm, all, BPM, PMC and GUI cannot name a service",
-                                           [], "pm"), {"name": ["'pm' is reserved: pm, all, BPM, PMC and GUI "
+        self.assertEqual(sr.problem_fields("'pm' is reserved: pm, all, BPM, PMC, GUI and WEB cannot name a service",
+                                           [], "pm"), {"name": ["'pm' is reserved: pm, all, BPM, PMC, GUI and WEB "
                                                                 "cannot name a service"]})
         self.assertEqual(sr.problem_fields("the configuration cannot be read", [], "cam"), {})
 

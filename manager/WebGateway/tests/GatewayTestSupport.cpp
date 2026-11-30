@@ -86,6 +86,8 @@ FakeBroker::FakeBroker(BrokerAnswer answer)
     , router{context, zmq::socket_type::router}
 {
     router.set(zmq::sockopt::linger, 0);
+    // As the manager's broker: a new connection under an identity in use takes it over.
+    router.set(zmq::sockopt::router_handover, 1);
     router.bind("tcp://127.0.0.1:*");
     endpoint = router.get(zmq::sockopt::last_endpoint);
     thread = std::thread{[this] { Run(); }};

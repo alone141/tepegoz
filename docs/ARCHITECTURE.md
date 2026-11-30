@@ -178,6 +178,7 @@ Each service is reaped with
 | `BPM` | The supervision loop |
 | `PMC` | The command line (`--start`, `--kill`, …) |
 | `GUI` | The monitor GUI |
+| `WEB` | The web page's gateway (`tepegoz web`), for the page's Start, Stop and Restart |
 | *ProcessName* | A service sending heartbeats |
 
 - **Delivery:** a send never blocks. A message for an identity that is not connected is dropped. The broker logs
@@ -191,7 +192,7 @@ Each service is reaped with
 
 ### Commands
 
-`PMC` or `GUI` sends `[BPM][command]`, where the command is a 65-byte `CommandMessage`:
+`PMC`, `GUI` or `WEB` sends `[BPM][command]`, where the command is a 65-byte `CommandMessage`:
 
 | Offset | Field | Type |
 |---|---|---|
@@ -209,10 +210,10 @@ Each service is reaped with
 | 82 | Version information (answered with a `VersionReport`) |
 | 83 | Reload the configuration (answered with a `ReloadReport`); `serviceName` is not used |
 
-The manager answers the `GUI` identity only, with one frame: `1` for accepted, `0` for refused. The command line
-gets no answer, except to a reload.
+The manager answers `GUI` and `WEB`, each on its own identity, with one frame: `1` for accepted, `0` for refused.
+The command line gets no answer, except to a reload. Version information goes to whoever asked.
 
-A reload is answered to whoever sent it, `PMC` or `GUI`, with one frame: a packed 16-byte `ReloadReport`. When
+A reload is answered to whoever sent it, `PMC`, `GUI` or `WEB`, with one frame: a packed 16-byte `ReloadReport`. When
 `args` is `no-reply` (`reload --no-wait`), no answer is sent, so the broker has nothing to drop.
 
 | Offset | Field | Type | Notes |
@@ -235,6 +236,10 @@ Every GUI has the identity `GUI`. Because of the takeover, a GUI whose connectio
 idle connection a firewall dropped without a word, would send into a connection that goes nowhere. So the GUI
 opens a new connection for each command, unless the previous command still waits for its answer. A command with
 no answer after 10 s is reported as such.
+
+The web page's gateway does the same under `WEB`, so a Göz and the page never take each other's connection, and
+with it an answer, over. Its browsers share that one identity, so the gateway sends one command at a time: each
+waits for the one before, which the manager answers within milliseconds.
 
 ### Heartbeats
 

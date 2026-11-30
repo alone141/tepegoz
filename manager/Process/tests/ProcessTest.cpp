@@ -492,7 +492,7 @@ TEST(ProcessTest, UpdateArgsKeepsProcessNameWhenItReturnsMinusOneForMissingExecu
 
 TEST(ProcessTest, UpdateArgsReturnsMinusTwoForReservedNames)
 {
-    for (const std::string name : {"pm", "all", "BPM", "PMC", "GUI", "a/b"})
+    for (const std::string name : {"pm", "all", "BPM", "PMC", "GUI", "WEB", "a/b"})
     {
         tepegoz::Process process{};
         EXPECT_EQ(Configure(process, "ProcessName: " + name + "\nExecutablePath: " + Program("tpz_steady") + "\n"), -2)
@@ -524,8 +524,10 @@ TEST(ProcessTest, ReservedNamesAreCaseSensitiveAndIncludeEmptyName)
     EXPECT_TRUE(tepegoz::ProcessConfigParams::IsReservedName(""));
     EXPECT_TRUE(tepegoz::ProcessConfigParams::IsReservedName("x/y"));
     EXPECT_TRUE(tepegoz::ProcessConfigParams::IsReservedName("GUI"));
+    EXPECT_TRUE(tepegoz::ProcessConfigParams::IsReservedName("WEB"));
     EXPECT_FALSE(tepegoz::ProcessConfigParams::IsReservedName("PM"));
     EXPECT_FALSE(tepegoz::ProcessConfigParams::IsReservedName("gui"));
+    EXPECT_FALSE(tepegoz::ProcessConfigParams::IsReservedName("web"));
     EXPECT_FALSE(tepegoz::ProcessConfigParams::IsReservedName("service"));
 }
 

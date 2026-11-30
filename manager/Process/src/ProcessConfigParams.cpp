@@ -5,11 +5,11 @@
 namespace tepegoz
 {
 
-// "pm" is the manager's own cgroup (task_pm), BPM/PMC/GUI are broker identities, "all" is the
+// "pm" is the manager's own cgroup (task_pm), BPM/PMC/GUI/WEB are broker identities, "all" is the
 // command target for every service, and a '/' would put task_<name> outside the cgroup directory.
 bool ProcessConfigParams::IsReservedName(const std::string& name)
 {
-    for (const char* reserved : { "pm", "all", "BPM", "PMC", "GUI" })
+    for (const char* reserved : { "pm", "all", "BPM", "PMC", "GUI", "WEB" })
     {
         if (name == reserved) return true;
     }

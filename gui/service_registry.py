@@ -46,7 +46,7 @@ ADD, EDIT, DUPLICATE, REMOVE = "add", "edit", "duplicate", "remove"
 ACTIONS = (EDIT, DUPLICATE, REMOVE, ADD)
 
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,31}$")
-RESERVED_NAMES = ("pm", "all", "BPM", "PMC", "GUI")
+RESERVED_NAMES = ("pm", "all", "BPM", "PMC", "GUI", "WEB")
 
 
 # ── replies ──────────────────────────────────────────────────────────────────
@@ -330,7 +330,7 @@ def check_name(name: str) -> str:
     if name.startswith("."):
         return "A name cannot start with a dot"
     if name in RESERVED_NAMES:
-        return "pm, all, BPM, PMC and GUI are reserved"
+        return "pm, all, BPM, PMC, GUI and WEB are reserved"
     return ""
 
 

@@ -597,7 +597,7 @@ TEST(WebGatewayTest, RequestFromThePagesOwnOriginIsAnswered)
     EXPECT_EQ(result->status, ok) << result->body;
 }
 
-TEST(WebGatewayTest, CommandGoesToTheManagerAsGuiAndIsRecordedWithTheName)
+TEST(WebGatewayTest, CommandGoesToTheManagerAsWebAndIsRecordedWithTheName)
 {
     CommandFixture fixture{BrokerAnswer::Accept};
     ASSERT_TRUE(fixture.Started());
@@ -606,8 +606,9 @@ TEST(WebGatewayTest, CommandGoesToTheManagerAsGuiAndIsRecordedWithTheName)
     EXPECT_EQ(result->status, ok) << result->body;
     EXPECT_TRUE(Holds(result->body, "\"outcome\":\"accepted\"")) << result->body;
 
+    // WEB, not Göz's GUI, so the two never take each other's connection over.
     const int restart = static_cast<int>(tepegoz::CommandCode::RestartService);
-    EXPECT_EQ(fixture.broker.Received(), (std::vector<std::string>{"GUI " + std::to_string(restart) + " steady"}));
+    EXPECT_EQ(fixture.broker.Received(), (std::vector<std::string>{"WEB " + std::to_string(restart) + " steady"}));
 
     httplib::Client client{loopback, fixture.gateway.Port()};
     const httplib::Result actions = client.Get("/api/actions");
@@ -616,6 +617,38 @@ TEST(WebGatewayTest, CommandGoesToTheManagerAsGuiAndIsRecordedWithTheName)
     EXPECT_TRUE(Holds(actions->body, "\"address\":\"127.0.0.1\"")) << actions->body;
     EXPECT_TRUE(Holds(actions->body, "\"what\":\"restart steady\"")) << actions->body;
     EXPECT_TRUE(Holds(actions->body, "\"outcome\":\"accepted by the manager\"")) << actions->body;
+}
+
+TEST(WebGatewayTest, CommandsFromSeveralBrowsersAtOnceEachGetTheirAnswer)
+{
+    constexpr int browsers = 4;
+    CommandFixture fixture{BrokerAnswer::Accept};
+    ASSERT_TRUE(fixture.Started());
+
+    // Each command waits for the one before, instead of taking the identity, and its answer, over from it.
+    std::vector<int> statuses(browsers, 0);
+    std::vector<std::string> bodies(browsers);
+    std::vector<std::thread> threads{};
+    for (int i = 0; i < browsers; ++i)
+    {
+        threads.emplace_back([&fixture, &statuses, &bodies, i]
+            {
+                const httplib::Result result = fixture.Post("/api/services/steady/start");
+                statuses[i] = result ? result->status : 0;
+                bodies[i] = result ? result->body : httplib::to_string(result.error());
+            });
+    }
+    for (std::thread& thread : threads)
+    {
+        thread.join();
+    }
+
+    for (int i = 0; i < browsers; ++i)
+    {
+        EXPECT_EQ(statuses[i], ok) << bodies[i];
+        EXPECT_TRUE(Holds(bodies[i], "\"outcome\":\"accepted\"")) << bodies[i];
+    }
+    EXPECT_EQ(fixture.broker.Received().size(), static_cast<std::size_t>(browsers));
 }
 
 TEST(WebGatewayTest, RefusedCommandSaysSo)

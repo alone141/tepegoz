@@ -138,7 +138,7 @@ Done on 2026-11-30, on `feature/goz-web`, after your decisions of that day (see
 | `ReportFeed.cpp` | Follows the reports on 6667 and keeps the newest as the page's JSON |
 | `EventStream.cpp` | The one stream per page. Each area adds a part to it; the stream wakes on any change and sends each part's news. |
 | `ActionLog.cpp` | Who did what: printed to the gateway's output, and the last 200 kept for the page |
-| `CommandSender.cpp` | Start, stop and restart, sent as Göz sends them: identity `GUI`, a new connection for each, waiting up to 10 s for accepted or refused |
+| `CommandSender.cpp` | Start, stop and restart, sent as Göz sends them: a new connection for each, waiting up to 10 s for accepted or refused. The identity was `GUI` in step 1; it is `WEB` since [The page's own identity](#the-pages-own-identity). |
 | `StatusArea.cpp`, `CommandArea.cpp`, `ActivityArea.cpp` | The requests of each area, declared in `Areas.hpp` |
 
 **A name instead of a login,** as you decided:
@@ -178,8 +178,9 @@ the page folder is compiled in, so a view is added by adding its file.
 
 **Not checked:** Firefox 75, a real Linux kernel, and a second browser tab or machine acting at the same time.
 
-**Still the case:** the gateway takes the identity `GUI` for each command, so a Göz running at the same time
-loses its connection's identity until its next command. It is the known limit that step 6 removes.
+**Then still the case:** the gateway took the identity `GUI` for each command, so a Göz running at the same time
+lost its connection's identity until its next command. The gateway has had an identity of its own, `WEB`, since
+2026-11-30: see [The page's own identity](#the-pages-own-identity).
 
 ## Steps 2 to 5
 
@@ -276,6 +277,27 @@ test services, the filter, the list, All, None, the double-click, the value list
 and the Service view after the move to `charts.js`. **Not checked:** Firefox 75; GPU figures, since no service here
 has any.
 
+## The page's own identity
+
+Done on 2026-11-30, at your word ("Yes, do it"): the first part of step 6.
+
+- **`WEB`:** the gateway sends Start, Stop and Restart under the identity `WEB` instead of Göz's `GUI`. The manager
+  takes commands from `WEB` as from `GUI`, and answers each on its own identity, so a Göz and the page never take
+  each other's connection, and with it an answer, over. Version information now goes to whoever asked.
+- **One command at a time** in the gateway: its browsers share `WEB`, so two commands sent at once would take it
+  over from each other the same way. Each waits for the one before, which the manager answers within milliseconds.
+- **`WEB` is a reserved name,** as `GUI` is: a service's heartbeats come under its `ProcessName`, so a service
+  called `WEB` would be taken for the page. A configuration with such a service has it ignored, with a problem,
+  and the registry refuses the name. Göz, its stand-in manager and the page's dialog know the new name too.
+
+**Checked** in WSL1:
+- every test of the tree, the 12 scenarios and Göz's 44 tests, among them a new test of four browsers sending
+  at once;
+- against the real manager, 30 commands sent as Göz sends them and 30 through the page at the same moments:
+  every one was answered. With both under `GUI`, as before, one answer of 60 was lost in the same run.
+
+**Left of step 6:** closing the manager's ports to the network, decision 10.
+
 ## What Göz does today, and where each part would go
 
 "The gateway" is the `tepegoz web` process.
@@ -322,7 +344,7 @@ can also make one up per start (`DynamicUser=`).
 |---|---|---|
 | 6667 | SUB | Health reports |
 | 6669 | SUB | The broker's status and events |
-| 5557 | DEALER, identity `GUI` | Commands, on a new connection for each, as Göz does |
+| 5557 | DEALER, identity `WEB` (first `GUI`) | Commands, on a new connection for each, as Göz does |
 | 6670 | DEALER | Journal reads, the unit's status, cgroup members |
 | 6671 | DEALER | The service registry |
 
@@ -354,7 +376,7 @@ can also make one up per start (`DynamicUser=`).
 
 - **An identity of its own for the gateway.** The manager answers commands only to the identity `GUI`, and two
   clients with that identity take each other's connection over. While Göz and the gateway both run, that known
-  limit applies between them.
+  limit applies between them. *Done on 2026-11-30: the gateway is `WEB`.*
 - **A setting to listen on 127.0.0.1 only.** Once the page is how people look in from other machines, the four
   open ports can close. That is also the moment Göz stops working from another machine.
 
@@ -494,7 +516,8 @@ Sizes I expect: 2,000 to 3,000 lines of C++ for the gateway with tests of about 
   limits what a flaw gives away; it does not remove the flaw.
 - **The registry behind a web login.** Whoever has the password and `RemoteRegistration: true` can run a program
   as root. That is true of the open port today, without a password.
-- **Two interfaces for a while.** Göz and the page share the identity `GUI` until the gateway has its own.
+- **Two interfaces for a while.** Göz and the page shared the identity `GUI` until the gateway got its own, `WEB`,
+  on 2026-11-30.
 - **Old browsers.** An isolated machine can have the browser its system was installed with.
 - **A page without tests.** More of the product would be checked by eye than today.
 - **A library at version 0.x.** Bundling pins it; taking a newer one later can mean changes on our side.

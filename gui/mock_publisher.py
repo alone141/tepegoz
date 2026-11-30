@@ -5,10 +5,10 @@ A stand-in Tepegöz manager for testing the GUI.
 PUB  (bind)  – broadcasts array of DetailedHealthReport, GPU use included
                (--no-gpu: as a manager on a machine without the NVIDIA driver)
 ROUTER (bind) – accepts DEALER commands with:
-      identity = b"GUI" (or the CLI's b"PMC")
+      identity = b"GUI" (or the CLI's b"PMC", or the web page's b"WEB")
       frame0   = b"BPM"
       frame1   = packed CommandMessage (65 B)
-    and answers the GUI identity with [b"BPM"][b"1" | b"0"], as the manager does.
+    and answers the GUI and WEB identities with [b"BPM"][b"1" | b"0"], as the manager does.
 PUB  (bind, --network) – the network manager's status and events (network_status):
       BPM is connected; running processes connect and send heartbeats, unhealthy
       ones go quiet, stopped ones leave; the GUI joins with its first command.
@@ -46,6 +46,7 @@ from network_status import STATUS_VERSION, format_age_ms
 from health_structs import (
     COMMAND_SIZE,
     GUI_IDENTITY,
+    WEB_IDENTITY,
     CommandEnum,
     CommandMessage,
     DetailedHealthReport,
@@ -300,7 +301,7 @@ class MockServices:
 # The registry's view of the files: the main file's services, and one per file in services.d.
 MAIN_FILE = "/etc/tepegoz/tepegoz.yaml"
 REGISTRY_FOLDER = "/etc/tepegoz/services.d"
-RESERVED_NAMES = ("pm", "all", "BPM", "PMC", "GUI")
+RESERVED_NAMES = ("pm", "all", "BPM", "PMC", "GUI", "WEB")
 TEXT_KEYS = ("ProcessName", "ExecutablePath", "Cwd", "StdioFilePath", "Display", "XAuthority")
 INT_KEYS = {"MaxRestarts": (0, 1000), "RestartDelayMs": (0, None), "RestartResetMs": (0, None),
             "ForceKillTimeoutMs": (1000, None), "GracePeriodMs": (0, None), "HeartbeatPeriodMs": (1, None),
@@ -547,7 +548,7 @@ class MockRegistry:
         if name.startswith("."):
             return f"{quoted(name)} is not a name for a registered service: it must not start with a dot"
         if name in RESERVED_NAMES:
-            return f"{quoted(name)} is reserved: pm, all, BPM, PMC and GUI cannot name a service"
+            return f"{quoted(name)} is reserved: pm, all, BPM, PMC, GUI and WEB cannot name a service"
         return ""
 
     def _dependents(self, name: str) -> List[str]:
@@ -731,7 +732,8 @@ def main():
     router.setsockopt(zmq.ROUTER_MANDATORY, 1)
     router.bind(args.router)
     print(f"[ROUTER] bound to {args.router}")
-    print("Expecting DEALER identity = 'GUI' (or the CLI's 'PMC'), frames: 'BPM' + CommandMessage(65 B)\n")
+    print("Expecting DEALER identity = 'GUI' (or the CLI's 'PMC', or the web page's 'WEB'), "
+          "frames: 'BPM' + CommandMessage(65 B)\n")
 
     # simulated state: the dicts are the services' own, so services the registry adds or removes show here too
     main_file, registered = mock_definitions(PROCESSES)
@@ -810,8 +812,8 @@ def main():
                 print(f"← from identity={identity!r}  topic={topic!r}  "
                       f"payload={len(payload) if payload else 0} B")
 
-                if identity not in (GUI_IDENTITY, b"PMC"):
-                    print(f"   WARNING: expected identity 'GUI' or 'PMC', got {identity!r}")
+                if identity not in (GUI_IDENTITY, b"PMC", WEB_IDENTITY):
+                    print(f"   WARNING: expected identity 'GUI', 'PMC' or 'WEB', got {identity!r}")
                 if topic != b"BPM":
                     print(f"   WARNING: expected topic 'BPM', got {topic!r}")
 
@@ -846,8 +848,8 @@ def main():
                                       f"{cmd.name if isinstance(cmd, CommandEnum) else cmd} {svc} from "
                                       f"{identity.decode(errors='replace')}: "
                                       f"{'accepted' if accepted else 'refused'}")
-                    if identity == GUI_IDENTITY:
-                        # Like the manager: [BPM][b"1" accepted | b"0" refused], GUI only.
+                    if identity in (GUI_IDENTITY, WEB_IDENTITY):
+                        # Like the manager: [BPM][b"1" accepted | b"0" refused], to GUI and WEB only.
                         try:
                             router.send_multipart([identity, b"BPM", b"1" if accepted else b"0"])
                         except zmq.ZMQError as e:

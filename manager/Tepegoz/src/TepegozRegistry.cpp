@@ -446,7 +446,7 @@ service_registry::Reply Change(TepegozParams& params, std::vector<Process>& reti
 
     if (ProcessConfigParams::IsReservedName(name))
     {
-        return refuse(Quoted(name) + " is reserved: pm, all, BPM, PMC and GUI cannot name a service", {});
+        return refuse(Quoted(name) + " is reserved: pm, all, BPM, PMC, GUI and WEB cannot name a service", {});
     }
 
     if (params.source.MainFile().empty())
