@@ -1,0 +1,81 @@
+#!/bin/sh
+# Removes Tepegoz that its .run installer put here: stops and disables the manager, which stops its services,
+# and removes each file the installer listed in @SHARE_DIR@/installed-files.
+#   sudo sh @SHARE_DIR@/uninstall.sh            keep the configuration, the logs and the recordings
+#   sudo sh @SHARE_DIR@/uninstall.sh --purge    remove those too: @CONFIG_DIR@, @LOG_DIR@ and @STATE_DIR@
+#   sh uninstall.sh --root DIR                  remove it from DIR, where --root DIR installed it
+set -eu
+
+unit='@UNIT_NAME@'
+config_dir='@CONFIG_DIR@'
+share_dir='@SHARE_DIR@'
+log_dir='@LOG_DIR@'
+state_dir='@STATE_DIR@'
+
+purge=no
+root=''
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --purge) purge=yes ;;
+        --root)
+            if [ $# -lt 2 ] || [ -z "$2" ]; then
+                echo "--root needs a folder" >&2
+                exit 2
+            fi
+            root=$(cd "$2" && pwd)
+            shift
+            ;;
+        -h | --help)
+            sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
+
+manifest="$root$share_dir/installed-files"
+if [ ! -f "$manifest" ]; then
+    echo "There is no Tepegoz from the .run installer here: $manifest is missing." >&2
+    exit 1
+fi
+
+if [ -z "$root" ] && [ "$(id -u)" != 0 ]; then
+    echo "Run it as root: sudo sh $0" >&2
+    exit 1
+fi
+
+if [ -z "$root" ] && [ -d /run/systemd/system ]; then
+    # The manager stops its services before it ends.
+    systemctl disable --now "$unit" || true
+fi
+
+# The list is copied first: it is one of the files removed, and so is this script.
+list=$(mktemp)
+trap 'rm -f "$list"' EXIT
+cp "$manifest" "$list"
+while IFS= read -r file; do
+    rm -f "$root$file"
+done < "$list"
+rm -f "$manifest"
+
+# Tepegoz's own folders, once empty; folders it shares with other programs, such as bin, stay.
+sed 's|/[^/]*$||' "$list" | grep tepegoz | sort -u -r | while IFS= read -r folder; do
+    rmdir "$root$folder" 2> /dev/null || true
+done
+rmdir "$root$share_dir" 2> /dev/null || true
+
+if [ "$purge" = yes ]; then
+    rm -rf "$root$config_dir" "$root$log_dir" "$root$state_dir"
+    echo "Removed Tepegoz, its configuration, its logs and its recordings."
+else
+    echo "Removed Tepegoz. Kept $config_dir, $log_dir and $state_dir; --purge removes them."
+fi
+
+if [ -z "$root" ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
+exit 0

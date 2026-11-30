@@ -1,0 +1,164 @@
+#!/bin/sh
+# Tepegoz __TEPEGOZ_VERSION__ for Linux: the manager, its systemd unit, its web page and the Goz GUI.
+#   sudo sh __TEPEGOZ_FILE__              install, then enable and start the manager
+#   sudo sh __TEPEGOZ_FILE__ --no-start   install and enable it, but do not start it now
+#   sh __TEPEGOZ_FILE__ --root DIR        install into DIR instead of /, without systemd, as for an image
+#   sh __TEPEGOZ_FILE__ --list            list the files it installs
+# Remove it again with: sudo sh @SHARE_DIR@/uninstall.sh
+# Made by cpack (packaging/installers/MakeRunInstaller.cmake): this script, then a gzip-compressed tar.
+set -eu
+# Folders and files as any package makes them, whatever the umask of the shell that runs this.
+umask 022
+
+version='__TEPEGOZ_VERSION__'
+unit='@UNIT_NAME@'
+config_dir='@CONFIG_DIR@'
+share_dir='@SHARE_DIR@'
+manager='@INSTALLED_MANAGER@'
+
+start=yes
+root=''
+list=no
+
+usage() {
+    sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --no-start) start=no ;;
+        --root)
+            if [ $# -lt 2 ] || [ -z "$2" ]; then
+                echo "--root needs a folder" >&2
+                exit 2
+            fi
+            root=${2%/}
+            shift
+            ;;
+        --list) list=yes ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
+
+for tool in awk tail tar gzip find cp mv cmp mktemp; do
+    if ! command -v "$tool" > /dev/null 2>&1; then
+        echo "This installer needs $tool, which this machine does not have." >&2
+        exit 1
+    fi
+done
+
+payload_line=$(awk '/^__TEPEGOZ_PAYLOAD__$/ { print NR + 1; exit }' "$0")
+payload() {
+    tail -n +"$payload_line" "$0"
+}
+
+if [ "$list" = yes ]; then
+    payload | tar -tzf - | sed -n 's|^\./|/|p' | grep -v '/$'
+    exit 0
+fi
+
+if [ -z "$root" ] && [ "$(id -u)" != 0 ]; then
+    echo "Run it as root: sudo sh $0" >&2
+    exit 1
+fi
+
+if [ -n "$root" ]; then
+    mkdir -p "$root"
+    root=$(cd "$root" && pwd)
+fi
+
+if [ -z "$root" ] && command -v dpkg-query > /dev/null 2>&1 &&
+    dpkg-query -W -f '${Status}' tepegoz 2> /dev/null | grep -q ' installed$'; then
+    echo "Tepegoz is installed here from its .deb package. Remove that first: sudo apt remove tepegoz" >&2
+    exit 1
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/files"
+# -o: the files become the installing user's, root's, not those of the machine that made the installer.
+payload | tar -xzof - -C "$work/files"
+
+target=${root:-}
+manifest="$target$share_dir/installed-files"
+(cd "$work/files" && find . ! -type d | sed 's|^\.||' | sort) > "$work/new-files"
+
+if [ -f "$manifest" ]; then
+    echo "Replacing the Tepegoz installed here before, with $version"
+    # What the earlier version installed and this one does not.
+    while IFS= read -r file; do
+        if ! grep -qxF "$file" "$work/new-files"; then
+            rm -f "$target$file"
+        fi
+    done < "$manifest"
+else
+    echo "Installing Tepegoz $version${root:+ into $root}"
+fi
+
+# Folders first, then each file beside its place and moved over it, so a running manager's program is replaced
+# instead of written into.
+(cd "$work/files" && find . -type d) | while IFS= read -r folder; do
+    mkdir -p "$target/$folder"
+done
+while IFS= read -r file; do
+    cp -P "$work/files$file" "$target$file.tepegoz-new"
+    mv -f "$target$file.tepegoz-new" "$target$file"
+done < "$work/new-files"
+cp "$work/new-files" "$manifest"
+
+# The configuration: put in place when there is none; an existing one, which may be edited, is kept, and the
+# packaged one is put next to it as tepegoz.yaml.new.
+mkdir -p "$target$config_dir/services.d"
+if [ ! -e "$target$config_dir/tepegoz.yaml" ]; then
+    cp "$target$share_dir/tepegoz.yaml" "$target$config_dir/tepegoz.yaml"
+    echo "Wrote $config_dir/tepegoz.yaml: list the services there, or one per file in services.d beside it."
+elif ! cmp -s "$target$share_dir/tepegoz.yaml" "$target$config_dir/tepegoz.yaml"; then
+    cp "$target$share_dir/tepegoz.yaml" "$target$config_dir/tepegoz.yaml.new"
+    echo "Kept $config_dir/tepegoz.yaml; the packaged one is tepegoz.yaml.new next to it."
+fi
+
+if [ -n "$root" ]; then
+    echo "Installed into $root. Nothing was enabled or started."
+    exit 0
+fi
+
+if [ ! -d /run/systemd/system ]; then
+    echo "systemd is not running here, so $unit is not enabled. Start the manager by hand: $manager"
+    exit 0
+fi
+
+systemctl daemon-reload
+# Before the rename the unit was processmanager.service: with both enabled, two managers would fight over the same
+# ports, so the switch is left to the operator.
+if systemctl is-enabled --quiet processmanager.service 2> /dev/null; then
+    echo "processmanager.service, this manager's unit before the rename, is still enabled, so $unit is not." >&2
+    echo "Move the configuration first (see the release notes), then switch:" >&2
+    echo "  systemctl disable --now processmanager.service && systemctl enable --now $unit" >&2
+    exit 0
+fi
+
+systemctl enable "$unit"
+if [ "$start" = no ]; then
+    if systemctl is-active --quiet "$unit"; then
+        echo "Enabled $unit. It runs the version from before until: systemctl restart $unit"
+    else
+        echo "Enabled $unit: it starts at boot. Start it now with: systemctl start $unit"
+    fi
+elif systemctl restart "$unit"; then
+    echo "Started $unit. The web page: http://$(uname -n):6672/"
+else
+    echo "$unit did not start. See: systemctl status $unit" >&2
+    exit 1
+fi
+echo "Remove Tepegoz with: sudo sh $share_dir/uninstall.sh"
+exit 0
+__TEPEGOZ_PAYLOAD__

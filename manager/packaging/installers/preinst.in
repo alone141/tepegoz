@@ -1,0 +1,11 @@
+#!/bin/sh
+# dpkg runs this before it unpacks tepegoz. A Tepegoz from the .run installer must be removed first: its
+# uninstall.sh would otherwise later remove files that are now the package's.
+set -e
+
+if [ -e "${DPKG_ROOT:-}@SHARE_DIR@/installed-files" ]; then
+    echo "tepegoz: this machine has Tepegoz from its .run installer. Remove that first:" >&2
+    echo "  sudo sh @SHARE_DIR@/uninstall.sh" >&2
+    exit 1
+fi
+exit 0

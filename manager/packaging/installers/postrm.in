@@ -1,0 +1,15 @@
+#!/bin/sh
+# dpkg runs this after it removed tepegoz. apt purge also removes what the package did not ship but the manager
+# and postinst made: the configuration with services.d, the logs, and the web page's recordings.
+set -e
+
+root="${DPKG_ROOT:-}"
+
+if [ "$1" = purge ]; then
+    rm -rf "$root@CONFIG_DIR@" "$root@LOG_DIR@" "$root@STATE_DIR@"
+fi
+
+if { [ "$1" = remove ] || [ "$1" = purge ]; } && [ -z "$root" ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
+exit 0

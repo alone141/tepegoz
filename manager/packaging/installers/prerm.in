@@ -1,0 +1,9 @@
+#!/bin/sh
+# dpkg runs this before it removes tepegoz: stops and disables the manager, which stops its services first. An
+# upgrade leaves it running; postinst restarts it with the new version.
+set -e
+
+if [ "$1" = remove ] && [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
+    systemctl disable --now '@UNIT_NAME@' || true
+fi
+exit 0

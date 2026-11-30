@@ -1,0 +1,52 @@
+#!/bin/sh
+# dpkg runs this after it unpacked tepegoz: puts the configuration in place, then enables and starts the manager.
+# An upgrade restarts it, and with it its services, so the new version runs. DPKG_ROOT is set when dpkg installs
+# into another root; nothing is enabled or started then.
+set -e
+
+root="${DPKG_ROOT:-}"
+config_dir="$root@CONFIG_DIR@"
+packaged="$root@SHARE_DIR@/tepegoz.yaml"
+unit='@UNIT_NAME@'
+
+install_config() {
+    mkdir -p "$config_dir/services.d"
+    if [ ! -e "$config_dir/tepegoz.yaml" ]; then
+        cp "$packaged" "$config_dir/tepegoz.yaml"
+        echo "tepegoz: wrote @CONFIG_DIR@/tepegoz.yaml: list the services there, or one per file in services.d."
+    elif ! cmp -s "$packaged" "$config_dir/tepegoz.yaml"; then
+        cp "$packaged" "$config_dir/tepegoz.yaml.new"
+        echo "tepegoz: kept @CONFIG_DIR@/tepegoz.yaml; the packaged one is tepegoz.yaml.new next to it."
+    fi
+}
+
+start_manager() {
+    if [ -n "$root" ] || [ ! -d /run/systemd/system ]; then
+        echo "tepegoz: systemd is not running here, so $unit is not enabled. Start the manager by hand: @INSTALLED_MANAGER@"
+        return 0
+    fi
+
+    systemctl daemon-reload || true
+    # Before the rename the unit was processmanager.service: with both enabled, two managers would fight over the
+    # same ports, so the switch is left to the operator.
+    if systemctl is-enabled --quiet processmanager.service 2> /dev/null; then
+        echo "tepegoz: processmanager.service, this manager's unit before the rename, is still enabled, so $unit is not." >&2
+        echo "  Move the configuration (see the release notes), then: systemctl disable --now processmanager.service && systemctl enable --now $unit" >&2
+        return 0
+    fi
+
+    systemctl enable "$unit" || true
+    if systemctl restart "$unit"; then
+        echo "tepegoz: started $unit. The web page: http://$(uname -n):6672/"
+    else
+        echo "tepegoz: $unit did not start. See: systemctl status $unit" >&2
+    fi
+}
+
+case "$1" in
+    configure)
+        install_config
+        start_manager
+        ;;
+esac
+exit 0

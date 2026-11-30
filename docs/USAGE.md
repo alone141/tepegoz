@@ -34,7 +34,7 @@ ZeroMQ library.
 | Registered services | `/etc/tepegoz/services.d/` | Made empty if missing. An existing folder is kept with its files. See [Registered services](#registered-services-servicesd). |
 | Fallback configuration | `/usr/share/tepegoz/tepegoz.yaml` | Read when the file above is missing. |
 | Log directory | `/var/log/tepegoz/TepegozLog/` | |
-| systemd unit | `/usr/lib/systemd/system/tepegoz.service` | Enabled when installed as root on a running systemd. Not started. |
+| systemd unit | `/usr/lib/systemd/system/tepegoz.service` | Enabled when installed as root on a running systemd. Not started by `cmake --install`; the [installers](#installers) start it. |
 | Monitor GUI | `/usr/share/tepegoz/gui/`, launcher `/usr/bin/goz` | Needs Python with PyQt6 and pyzmq, which are not installed: see [What it needs](#what-it-needs). |
 | Menu entry | `/usr/share/applications/goz.desktop`, icon `/usr/share/icons/hicolor/scalable/apps/goz.svg` | Göz in the desktop's application menu. |
 | Test programs (tests built) | `/usr/bin/keepalive`, `/usr/bin/tpz_*`, `/usr/share/tepegoz/test-setup/` | See [Testing with TestServices](#testing-with-testservices). |
@@ -54,6 +54,53 @@ The paths are built into the manager and the unit when you configure, so set the
 | `TEPEGOZ_INSTALL_GUI` | `ON` | Installs the GUI and its launcher. |
 | `TEPEGOZ_ENABLE_SERVICE` | `ON` | Enables the unit when installing as root on a running systemd. |
 | `ENABLE_TEST` | `ON` | Builds the tests and installs the test programs. |
+| `TEPEGOZ_PACKAGING` | `OFF` | Makes the [installers](#installers) with `cpack`. |
+| `TEPEGOZ_PACKAGE_CONTACT` | `Tepegoz maintainers` | With `TEPEGOZ_PACKAGING`: the `.deb`'s Maintainer field, such as `Name <address>`. |
+
+### Installers
+
+A machine without the source or a compiler can install Tepegöz from one file. Two installers are made from the
+same build, for Linux on the build machine's architecture:
+
+| File | For | Install | Remove |
+|---|---|---|---|
+| `tepegoz_VERSION_amd64.deb` | Ubuntu and Debian | `sudo apt install ./tepegoz_VERSION_amd64.deb` | `sudo apt remove tepegoz`; `sudo apt purge tepegoz` also removes the configuration, the logs and the recordings |
+| `tepegoz-VERSION-linux-x86_64.run` | Any Linux with systemd | `sudo sh tepegoz-VERSION-linux-x86_64.run` | `sudo sh /usr/share/tepegoz/uninstall.sh`, with `--purge` as above |
+
+Both install the files of the table above, without the test programs. Then they:
+
+- put `/etc/tepegoz/tepegoz.yaml` in place when there is none, keeping an existing one as `cmake --install`
+  does;
+- enable `tepegoz.service` and start it, or restart it when it runs an earlier version, which restarts its
+  services too.
+
+The manager then serves the [web page](#web-page). `apt` also installs what the `.deb` needs: `systemd`, and
+the C and C++ libraries. The program has no other dependency. Göz's Python packages are not included: see
+[What it needs](#what-it-needs).
+
+The `.run` also takes these options:
+
+- `--no-start`: install and enable the manager, but leave a running one as it is.
+- `--root DIR`: install into another root, such as an image being prepared, with nothing enabled or started.
+- `--list`: print the files it installs.
+
+It refuses to install over the `.deb`, and the `.deb` over it.
+
+Make both on the oldest system they are for, Ubuntu 20.04 for its targets, since the program needs that
+system's C library or a newer one. There, GCC 10 is `g++-10`, beside the default GCC 9:
+
+```bash
+cmake -S manager -B build-package -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DENABLE_TEST=OFF \
+      -DCMAKE_C_COMPILER=gcc-10 -DCMAKE_CXX_COMPILER=g++-10 -DTEPEGOZ_PACKAGING=ON
+cmake --build build-package -j
+cmake --build build-package --target installers
+```
+
+They are written to `build-package/installers/`, each with a `.sha256` file. The `package` target makes the
+same two installers, but also leaves a `.json` that cpack writes to describe the `.run`'s files. The version is the project's at a
+release tag. After it, the version adds the number of commits since the tag and the last commit, as in
+`0.2.0+git31.1a2b3c4`, so a build of unreleased work is not taken for the release. Making the `.deb` needs
+`dpkg-dev`; the `.run` needs nothing besides CMake.
 
 ## Running the manager
 

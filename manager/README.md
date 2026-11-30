@@ -235,6 +235,12 @@ targets `ProcessManager`, `ProcessManagerApp` and `process_manager_tests` are `T
   `Hosts`), set where recordings go (`Records`, by default `/var/lib/tepegoz/records`), or turn it off
   (`Enabled: false`). Port 6672 must be free, and open in the firewall for other machines. The page is plain
   HTTP. cpp-httplib 0.67.0 is bundled for it, under `third_party/cpp-httplib/`.
+- **Installers:** configured with `-DTEPEGOZ_PACKAGING=ON`, `cmake --build BUILD --target installers` makes
+  `tepegoz_VERSION_amd64.deb` for Ubuntu and Debian and the self-extracting `tepegoz-VERSION-linux-x86_64.run`
+  for any Linux with systemd. Both install what `cmake --install` does, without the test programs. They put the
+  configuration in place when there is none, and enable and start the manager. Both remove themselves again:
+  `apt remove` or `purge`, and `uninstall.sh` with or without `--purge`. After a release tag the version
+  names the commits since, as in `0.2.0+git31.1a2b3c4`. See the usage guide, "Installers".
 
 ### 0.2.0
 - The configuration is YAML: a `Services` list with the keys of the former INI sections, any number of

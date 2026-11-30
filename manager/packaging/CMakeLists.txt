@@ -7,6 +7,11 @@ set(TEPEGOZ_SYSTEMD_UNIT_DIR "${CMAKE_INSTALL_PREFIX}/lib/systemd/system" CACHE 
     "Directory of the installed tepegoz.service")
 option(TEPEGOZ_INSTALL_GUI "Install the monitor GUI (Goz), its goz launcher and its menu entry" ON)
 option(TEPEGOZ_ENABLE_SERVICE "Enable tepegoz.service after installing, when installing as root on systemd" ON)
+# The installers (Installers.cmake): cpack makes a .deb and a self-extracting .run from this build. Their own
+# scripts put the configuration in place and enable the unit on the machine they install on, so the install
+# steps that do that here are left out of the packages.
+option(TEPEGOZ_PACKAGING "Make the .deb and .run installers with cpack (configure with CMAKE_INSTALL_PREFIX=/usr)"
+       OFF)
 
 cmake_path(ABSOLUTE_PATH TEPEGOZ_BIN_INSTALL_DIR BASE_DIRECTORY "${CMAKE_INSTALL_PREFIX}" OUTPUT_VARIABLE installed_bin_dir)
 set(INSTALLED_MANAGER "${installed_bin_dir}/tepegoz")
@@ -25,8 +30,10 @@ else()
     configure_file(tepegoz.yaml.in ${config_source} @ONLY NEWLINE_STYLE UNIX)
 endif()
 install(FILES ${config_source} DESTINATION ${TEPEGOZ_SHARE_DIR} RENAME tepegoz.yaml)
-configure_file(InstallConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/InstallConfig.cmake @ONLY)
-install(SCRIPT ${CMAKE_CURRENT_BINARY_DIR}/InstallConfig.cmake)
+if(NOT TEPEGOZ_PACKAGING)
+    configure_file(InstallConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/InstallConfig.cmake @ONLY)
+    install(SCRIPT ${CMAKE_CURRENT_BINARY_DIR}/InstallConfig.cmake)
+endif()
 
 # The folder of registered services, one <ProcessName>.yaml each, next to the configuration. Made empty when
 # missing; an existing one is kept with what it holds.
@@ -61,7 +68,11 @@ elseif(TEPEGOZ_INSTALL_GUI)
     message(STATUS "No gui folder next to the project: the monitor GUI is not installed")
 endif()
 
-if(TEPEGOZ_ENABLE_SERVICE)
+if(TEPEGOZ_ENABLE_SERVICE AND NOT TEPEGOZ_PACKAGING)
     configure_file(EnableService.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/EnableService.cmake @ONLY)
     install(SCRIPT ${CMAKE_CURRENT_BINARY_DIR}/EnableService.cmake)
+endif()
+
+if(TEPEGOZ_PACKAGING)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/Installers.cmake)
 endif()

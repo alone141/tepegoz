@@ -68,7 +68,7 @@ between them goes over ZeroMQ; browsers speak HTTP to the page.
 | `manager/WebGateway/` | `tepegoz web`: the HTTP server (cpp-httplib, in `HttpServer.cpp` only), one area of requests per view, and the page's files in `page/`, compiled into the program with Göz's `gui/goz.svg`. |
 | `manager/WebChild/` | The manager's side of the web page: its `Tepegoz: Web` settings, and the child process that runs `tepegoz web`, started again when it fails. |
 | `manager/TestServices/` | Test programs, scenario configurations and the scenario driver. |
-| `manager/packaging/` | What `cmake --install` sets up besides the programs. |
+| `manager/packaging/` | What `cmake --install` sets up besides the programs, and with `TEPEGOZ_PACKAGING` the installers cpack makes (`Installers.cmake`): a `.deb` with its maintainer scripts, and a self-extracting `.run` with its `uninstall.sh` (`installers/`). |
 | `manager/third_party/` | libzmq, cppzmq, cxxopts, fkYAML and GoogleTest, unchanged upstream releases. |
 | `gui/` | Göz, the monitor GUI (Python 3.8 or newer, PyQt6, pyzmq). |
 | `docs/` | These documents. |
