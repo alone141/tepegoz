@@ -869,9 +869,14 @@ The manager serves Göz's views to a browser: open `http://MACHINE:6672/` from a
 MACHINE is the manager's machine's name or address. Nothing needs to be installed on the machine with the
 browser.
 
-- **Views:** the table of services with Start, Stop and Restart; a service's tiles and graphs over the last 1, 5
-  or 15 minutes; logs; the network manager; the service registry's dialog; recording logs; and Activity, which
-  lists everything done through the page.
+- **Views:**
+  - the table of services with Start, Stop and Restart, and a filter by name;
+  - a service's tiles and graphs over the last 1, 5 or 15 minutes;
+  - Usage: every service's CPU, memory, GPU and VRAM in large graphs, a line each, as Göz's Resource usage window
+    shows them. Tick the services to compare, or use All and None; a double-click on a name shows that one alone.
+    A service's **Pop out** opens it in a tab of its own;
+  - logs, the network manager, the service registry's dialog and recording logs;
+  - Activity, which lists everything done through the page.
 - **A name, not a password.** The page asks who you are, and records the name with every action, in Activity and
   in the manager's log ("Action by NAME from ADDRESS: ..."). The name is not checked. Whoever reaches the port can
   see the services and their logs, start, stop and restart them, and record logs. Registering, changing or

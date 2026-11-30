@@ -100,9 +100,32 @@
     min-width: 0;
 }
 
+/* The spans on the left, Pop out on the right, as Göz puts its Pop out button beside the graphs' tabs. */
+.service-graph-bar {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
 .service-spans {
     display: flex;
-    margin-bottom: 8px;
+}
+
+a.pop-out {
+    border: 1px solid var(--control-line);
+    border-radius: 3px;
+    color: var(--text);
+    font-size: 13px;
+    padding: 2px 10px;
+    text-decoration: none;
+}
+
+a.pop-out:hover {
+    background: var(--pressed);
+    border-color: var(--accent);
 }
 
 .service-spans button {

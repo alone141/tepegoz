@@ -227,8 +227,9 @@ targets `ProcessManager`, `ProcessManagerApp` and `process_manager_tests` are `T
   `python3-distutils` for pip. `goz` now prints why it cannot start and the command that fits the machine's
   Python. Göz's own code needed no change.
 - **A web page:** the manager now serves Göz's views to a browser, at `http://MACHINE:6672/` from any machine
-  that reaches it, with nothing to install there. It shows the services with Start, Stop and Restart, a
-  service's graphs, logs, the network manager, the registry's dialog, recording logs, and who did what. It asks
+  that reaches it, with nothing to install there. It shows the services with Start, Stop and Restart and a
+  filter, a service's graphs, the Usage view that compares every service's graphs as Göz's Resource usage window
+  does, logs, the network manager, the registry's dialog, recording logs, and who did what. It asks
   for a name, not a password, and records the name with each action. Registering from another machine follows
   `RemoteRegistration`. The manager runs it as a child process, `tepegoz web`, as the account `nobody` when it
   runs as root, and starts it again if it fails. The new `Web` keys of `Tepegoz:` move it (`Listen`, `Port`,

@@ -50,6 +50,13 @@ void AddServiceArea(HttpServer& server, const ServiceHistory& history)
             response.contentType = std::string{json_type};
             response.body = json.value();
         });
+
+    // Every service at once, for the Usage view, which compares them as Göz's "Resource usage" window does.
+    server.Handle(Method::Get, "/api/usage", [&history](const HttpRequest&, HttpResponse& response)
+        {
+            response.contentType = std::string{json_type};
+            response.body = history.AllJson(std::chrono::steady_clock::now());
+        });
 }
 
 } // namespace web_gateway

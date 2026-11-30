@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace web_gateway
@@ -88,6 +89,21 @@ std::string SampleJson(const HistorySample& sample, Clock::time_point now)
     return object.Text();
 }
 
+std::string SeriesJson(std::string_view name, const std::vector<HistorySample>& samples, Clock::time_point now)
+{
+    std::string list{"["};
+    for (const HistorySample& sample : samples)
+    {
+        list += (list.size() > 1 ? "," : "") + SampleJson(sample, now);
+    }
+    list += "]";
+
+    service_registry::JsonObject object{};
+    object.AddText("name", name);
+    object.AddJson("samples", list);
+    return object.Text();
+}
+
 } // namespace
 
 ServiceHistory::ServiceHistory(std::size_t maxSamples, std::chrono::milliseconds span)
@@ -135,16 +151,32 @@ std::optional<std::string> ServiceHistory::Json(std::string_view name, Clock::ti
     }
 
     // Written outside the lock: a full history is some 200 KB of JSON.
-    std::string list{"["};
-    for (const HistorySample& sample : recent)
+    return SeriesJson(name, recent, now);
+}
+
+std::string ServiceHistory::AllJson(Clock::time_point now) const
+{
+    std::vector<std::pair<std::string, std::vector<HistorySample>>> all{};
     {
-        list += (list.size() > 1 ? "," : "") + SampleJson(sample, now);
+        const std::lock_guard<std::mutex> lock{mutex};
+        for (const SeriesMap::value_type& entry : services)
+        {
+            std::vector<HistorySample>& recent = all.emplace_back(entry.first, std::vector<HistorySample>{}).second;
+            std::copy_if(entry.second.begin(), entry.second.end(), std::back_inserter(recent),
+                         [this, now](const HistorySample& sample) { return now - sample.takenAt <= span; });
+        }
+    }
+
+    // Written outside the lock, as Json is: some 200 KB for each service.
+    std::string list{"["};
+    for (const std::pair<std::string, std::vector<HistorySample>>& entry : all)
+    {
+        list += (list.size() > 1 ? "," : "") + SeriesJson(entry.first, entry.second, now);
     }
     list += "]";
 
     service_registry::JsonObject object{};
-    object.AddText("name", name);
-    object.AddJson("samples", list);
+    object.AddJson("services", list);
     return object.Text();
 }
 

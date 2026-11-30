@@ -317,6 +317,67 @@ TEST(ServiceHistoryTest, JsonOfAServiceNotReportedIsNullopt)
     EXPECT_FALSE(history.Json("nosuch", start).has_value());
 }
 
+TEST(ServiceHistoryTest, AllJsonHoldsEveryServiceInTheOrderOfTheirNames)
+{
+    status_table::StatusTable table{};
+    ServiceHistory history{};
+    Take(table, history, {Running("steady", 1), Running("alpha", 4)}, start);
+    Take(table, history, {Running("steady", 2), Running("alpha", 5)}, start + report_period);
+
+    const std::string json = history.AllJson(start + report_period);
+    EXPECT_TRUE(json.starts_with("{\"services\":[{\"name\":\"alpha\",\"samples\":[{\"ageMs\":500,")) << json;
+    EXPECT_TRUE(Holds(json, "]},{\"name\":\"steady\",\"samples\":[{\"ageMs\":500,")) << json;
+    EXPECT_EQ(Count(json, sample_key), 4U) << json;
+    EXPECT_TRUE(Holds(json, "\"memoryBytes\":5242880")) << json;
+}
+
+TEST(ServiceHistoryTest, AllJsonBeforeTheFirstReportHasNoService)
+{
+    const ServiceHistory history{};
+    EXPECT_EQ(history.AllJson(start), "{\"services\":[]}");
+}
+
+TEST(ServiceHistoryTest, AllJsonLeavesOutSamplesOlderThanTheSpan)
+{
+    status_table::StatusTable table{};
+    ServiceHistory history{web_gateway::max_history_samples, short_span};
+    Take(table, history, {Running("steady", 1)}, start);
+    Take(table, history, {Running("steady", 2)}, start + short_span);
+
+    const std::string json = history.AllJson(start + short_span + report_period);
+    EXPECT_EQ(Count(json, sample_key), 1U) << json;
+    EXPECT_TRUE(Holds(json, "\"memoryBytes\":2097152")) << json;
+}
+
+TEST(ServiceAreaTest, UsageHoldsEveryService)
+{
+    const FakeManager manager{{Record("steady", tepegoz::RuntimeState::Running, 100),
+                               Record("idle", tepegoz::RuntimeState::Stopped, 0)}};
+    web_gateway::WebGateway gateway{SettingsFor(manager.endpoint)};
+    ASSERT_EQ(gateway.Start(), web_gateway::StartCode::Ok);
+    ASSERT_TRUE(ServicesOnceReported(gateway.Port()));
+
+    httplib::Client client{loopback, gateway.Port()};
+    const httplib::Result result = client.Get("/api/usage");
+    ASSERT_TRUE(result);
+    ASSERT_EQ(result->status, ok);
+    EXPECT_EQ(result->get_header_value("Content-Type"), "application/json");
+    EXPECT_TRUE(result->body.starts_with("{\"services\":[{\"name\":\"idle\",\"samples\":[")) << result->body;
+    EXPECT_TRUE(Holds(result->body, "{\"name\":\"steady\",\"samples\":[{\"ageMs\":")) << result->body;
+    EXPECT_TRUE(Holds(result->body, "\"memoryBytes\":67108864")) << result->body;
+}
+
+TEST(ServiceAreaTest, UsageBeforeTheFirstReportHasNoService)
+{
+    web_gateway::WebGateway gateway{SettingsFor(no_manager)};
+    ASSERT_EQ(gateway.Start(), web_gateway::StartCode::Ok);
+    httplib::Client client{loopback, gateway.Port()};
+    const httplib::Result result = client.Get("/api/usage");
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->status, ok);
+    EXPECT_EQ(result->body, "{\"services\":[]}");
+}
+
 TEST(ServiceAreaTest, HistoryHoldsTheReportsOfEachService)
 {
     const FakeManager manager{{Record("steady", tepegoz::RuntimeState::Running, 100),
@@ -405,4 +466,34 @@ TEST(ServiceAreaTest, ServesTheServiceViewWithThePage)
     const httplib::Result services = client.Get("/services.js");
     ASSERT_TRUE(services);
     EXPECT_TRUE(Holds(services->body, "'#service/' + encodeURIComponent(name)")) << services->body;
+}
+
+TEST(ServiceAreaTest, ServesTheUsageViewAndTheSharedChartsWithThePage)
+{
+    web_gateway::WebGateway gateway{SettingsFor(no_manager)};
+    ASSERT_EQ(gateway.Start(), web_gateway::StartCode::Ok);
+    httplib::Client client{loopback, gateway.Port()};
+
+    // charts.js draws for both views, so it comes before them.
+    const httplib::Result page = client.Get("/");
+    ASSERT_TRUE(page);
+    EXPECT_TRUE(Holds(page->body, "<script src=\"app.js\"></script>\n<script src=\"charts.js\"></script>"))
+        << page->body;
+    EXPECT_TRUE(Holds(page->body, "<script src=\"usage.js\"></script>")) << page->body;
+    EXPECT_TRUE(Holds(page->body, "<link rel=\"stylesheet\" href=\"usage.css\">")) << page->body;
+
+    const httplib::Result usage = client.Get("/usage.js");
+    ASSERT_TRUE(usage);
+    EXPECT_EQ(usage->status, ok);
+    EXPECT_TRUE(Holds(usage->body, "fetch('api/usage'")) << usage->body;
+
+    const httplib::Result charts = client.Get("/charts.js");
+    ASSERT_TRUE(charts);
+    EXPECT_EQ(charts->status, ok);
+    EXPECT_TRUE(Holds(charts->body, "window.Goz.charts = charts;")) << charts->body;
+
+    // The Service view's Pop out opens the Usage view in a tab of its own.
+    const httplib::Result service = client.Get("/service.js");
+    ASSERT_TRUE(service);
+    EXPECT_TRUE(Holds(service->body, "href=\"#usage\" target=\"_blank\"")) << service->body;
 }

@@ -250,6 +250,32 @@ brought up the page on every address, answering on the machine's name and addres
 own. After a SIGKILL it was back within 1 s. When the manager stopped, no page was left. **Not checked:** the
 manager as root, so the change to `nobody` and the folder given to it (WSL1 here runs without root); systemd.
 
+## The filter and the Usage view
+
+Done on 2026-11-30, at your word ("Yes, add them"): the two parts of Göz the page still lacked.
+
+- **The filter:** a box above the Services table, as Göz's "Filter processes". It shows the rows whose name has the
+  text, in any case, and says how many of all are shown, or that none matches.
+- **The Usage view:** Göz's Resource usage window, which its **Pop out** opens. It has every service's CPU, memory,
+  and, when there are figures, GPU and VRAM:
+  - large graphs, two a row, with a line of its own colour for each service, from Göz's palette;
+  - a list of the services, whose names in their colours are the legend; a ticked service is on the graphs, and
+    one unticked by hand stays so when it comes back;
+  - All, None, and a double-click on a name to show that one alone;
+  - 1, 5 or 15 minutes, starting on 5 as Göz's window does;
+  - where the pointer is, each service's value, largest first.
+
+  The Service view's **Pop out** opens it in a browser tab of its own, as Göz opens a window. It is also a tab of
+  the page.
+- **The server:** `GET /api/usage` gives every service's last 15 minutes at once, as `/api/history?name=` gives one
+  (`ServiceHistory::AllJson`); the view then adds each report.
+- **The graphs** are drawn by one file, `charts.js`, for both views. The Service view draws as before.
+
+**Checked** in WSL1: 6 more tests of the gateway (133 in all); in a current browser with the real manager and the
+test services, the filter, the list, All, None, the double-click, the value list under the pointer, both layouts,
+and the Service view after the move to `charts.js`. **Not checked:** Firefox 75; GPU figures, since no service here
+has any.
+
 ## What Göz does today, and where each part would go
 
 "The gateway" is the `tepegoz web` process.
@@ -264,7 +290,7 @@ manager as root, so the change to `nobody` and the folder given to it (WSL1 here
 | **Add service…**, **Edit…**, **Duplicate…**, **Remove…**, **Check** | The service registry on 6671, JSON both ways | The gateway passes the request and the answer on. The form is rebuilt in the page. |
 | **Record logs** into a folder | Journal reads, written by Göz on its own machine | Changes shape: a browser cannot write into a folder. See the decisions. |
 | **Connection** and **HOST** | The five endpoints | Gone. The address bar names the machine, and a page shows one manager. |
-| **Pop out** graphs | A second window | A second tab or a full-width view |
+| **Pop out** graphs | A second window | The Usage view, in a tab of its own (see [The filter and the Usage view](#the-filter-and-the-usage-view)) |
 | Its own title bar and window frame | Qt | Gone |
 | **Browse…** in the service dialog | A file dialog, only with a local manager | Gone. Paths are typed, as they already are for a remote manager. |
 | Reading logs itself for an older manager | `journalctl` on Göz's machine | Gone. The gateway and its manager are one binary, so one version. |

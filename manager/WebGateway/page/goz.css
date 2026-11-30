@@ -204,8 +204,33 @@ th {
     text-transform: uppercase;
 }
 
-tbody tr + tr td {
+/* A line above each row that has a shown row before it, so rows the filter hides leave no double line. */
+tbody tr:not([hidden]) ~ tr td {
     border-top: 1px solid var(--line);
+}
+
+.services-bar {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin-bottom: 10px;
+}
+
+.services-filter {
+    background: var(--field);
+    border: 1px solid var(--control-line);
+    border-radius: 3px;
+    box-sizing: border-box;
+    color: var(--text);
+    font: inherit;
+    max-width: 320px;
+    padding: 5px 8px;
+    width: 100%;
+}
+
+.services-bar .note {
+    margin: 0;
 }
 
 /* A service's row lights up under the pointer, as in Göz's list. */

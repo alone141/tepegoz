@@ -78,6 +78,14 @@ public:
      */
     std::optional<std::string> Json(std::string_view name, std::chrono::steady_clock::time_point now) const;
 
+    /**
+     * @brief Write every service's samples, for the view that compares them: {"services": [...]}, each service as
+     *        Json writes it, in the order of their names.
+     * @param now The time their age is measured at, on the steady clock.
+     * @return The JSON; its list is empty before the first report.
+     */
+    std::string AllJson(std::chrono::steady_clock::time_point now) const;
+
 private:
     using SeriesMap = std::map<std::string, std::deque<HistorySample>, std::less<>>;
 

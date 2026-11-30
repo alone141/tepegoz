@@ -22,6 +22,9 @@
     var element = document.createElement('section');
     element.className = 'view services';
     element.innerHTML =
+        '<div class="services-bar"><input type="search" class="services-filter" placeholder="Filter services" ' +
+        'aria-label="Show only the services whose name has this text" spellcheck="false" autocomplete="off">' +
+        '<span class="note services-shown" role="status" hidden></span></div>' +
         '<div class="scroll"><table><thead><tr></tr></thead><tbody></tbody></table></div>' +
         '<p class="note restart-note" hidden>* restart to apply: a reloaded definition takes effect at the ' +
         'service\'s next start</p>' +
@@ -30,6 +33,8 @@
     var body = table.tBodies[0];
     var restartNote = element.querySelector('.restart-note');
     var message = element.querySelector('.message');
+    var filterBox = element.querySelector('.services-filter');
+    var shownNote = element.querySelector('.services-shown');
     var headRow = table.tHead.rows[0];
     columns.forEach(function (column) {
         var cell = document.createElement('th');
@@ -156,6 +161,27 @@
         showRow(service.name);
     }
 
+    // As Göz's "Filter processes": the rows whose name has the text, in any case; an empty filter shows them all.
+    function applyFilter() {
+        var filter = filterBox.value.trim().toLowerCase();
+        var names = Object.keys(rows);
+        var shownCount = 0;
+        names.forEach(function (name) {
+            var visible = filter === '' || name.toLowerCase().indexOf(filter) >= 0;
+            rows[name].row.hidden = !visible;
+            shownCount += visible ? 1 : 0;
+        });
+        if (filter === '') {
+            shownNote.hidden = true;
+            return;
+        }
+        setText(shownNote, shownCount === 0 ? 'No service has "' + filterBox.value.trim() + '" in its name' :
+            shownCount + ' of ' + names.length + ' shown');
+        shownNote.hidden = false;
+    }
+
+    filterBox.addEventListener('input', applyFilter);
+
     function countsText(services) {
         if (services.length === 0) {
             return 'no services';
@@ -202,6 +228,7 @@
         window.Goz.setSummary(report.machine + ' | ' + countsText(report.services));
         setClass(table, gpu ? 'has-gpu' : '');
         restartNote.hidden = !marked;
+        applyFilter();
     });
 
     window.Goz.addView({id: 'services', title: 'Services', element: element});

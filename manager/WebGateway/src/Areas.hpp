@@ -46,7 +46,8 @@ void AddCommandArea(HttpServer& server, const ReportFeed& feed, const CommandSen
 void AddActivityArea(HttpServer& server, const ActionLog& actions);
 
 /**
- * @brief Serve a service's figures and states over the last history_span, for the graphs of its view.
+ * @brief Serve a service's figures and states over the last history_span, for the graphs of its view, and every
+ *        service's at once, for the Usage view.
  * @param server The server to add to.
  * @param history The kept history of each service.
  */
