@@ -144,8 +144,9 @@ status_client::Endpoints LocalManager()
     return endpoints;
 }
 
-// Serves the page until interrupted. It takes the reports of the manager on this machine.
-int ServeWeb(int port)
+// Serves the page until interrupted. It takes the reports of the manager on this machine and sends it the page's
+// commands.
+int ServeWeb(int port, const std::string& listenAddress, const std::vector<std::string>& hostNames)
 {
     if (port < 1 || port > 65535)
     {
@@ -155,13 +156,16 @@ int ServeWeb(int port)
 
     web_gateway::Settings settings{};
     settings.port = port;
+    settings.listenAddress = listenAddress;
+    settings.extraHostNames = hostNames;
     if (web_gateway::ServeUntilSignalled(settings) == web_gateway::StartCode::Ok)
     {
         return 0;
     }
 
     std::cerr << "Port " << port << " on " << settings.listenAddress << " could not be opened: another program, "
-              << "or another 'web', may have it. --port N serves the page on another port.\n";
+              << "or another 'web', may have it, or the address is not one of this machine's. --port N serves "
+              << "the page on another port.\n";
     return 1;
 }
 
@@ -183,8 +187,10 @@ void PrintHelp(const cxxopts::Options& options)
         << "  generate   Generates an example config (tepegoz.yaml)\n"
         << "  reload     The running manager reads its configuration again: it adds new services, removes\n"
         << "             deleted ones, and a changed one takes its new definition at its next start\n"
-        << "  web        A trial: serves a page with the live table of every service to a browser on this\n"
-        << "             machine, at http://127.0.0.1:6672/; --port N serves it on another port\n"
+        << "  web        Serves a page with every service to a browser, at http://127.0.0.1:6672/: their\n"
+        << "             live table, start, stop and restart, and who did what. --port N serves it on\n"
+        << "             another port; --listen 0.0.0.0 to other machines too, with --host NAME for a\n"
+        << "             name of this machine the browsers use. The page asks for a name, not a password\n"
         << "\n"
         << "Registering services (the running manager writes each one to a file in services.d):\n"
         << "  add NAME EXECUTABLE [ARG...]  Register a service and start it. Words of the program that start\n"
@@ -325,6 +331,10 @@ int ParseInputFlags(const int& argc, char**& argv, std::string& configPath)
         ("once", "With status: print the table once and exit")
         ("port", "With web: the port the page is served on",
          cxxopts::value<int>()->default_value(std::to_string(web_gateway::default_port)))
+        ("listen", "With web: the address the page is served on; 0.0.0.0 for every one",
+         cxxopts::value<std::string>()->default_value(std::string{web_gateway::default_listen_address}))
+        ("host", "With web: one more name the page may be reached by; can be repeated",
+         cxxopts::value<std::vector<std::string>>())
         ("c,config", "Path to the YAML config file", cxxopts::value<std::string>()->default_value(""));
     //("ctl-endpoint", "ZMQ control endpoint (ipc://... or tcp://...)", cxxopts::value<std::string>()->default_value(""))
     //("log-level", "trace|debug|info|warn|error", cxxopts::value<std::string>()->default_value("info"))
@@ -394,7 +404,9 @@ int ParseInputFlags(const int& argc, char**& argv, std::string& configPath)
     }
     else if (cmd == "web")
     {
-        return ServeWeb(result["port"].as<int>());
+        const std::vector<std::string> hostNames =
+            result.count("host") ? result["host"].as<std::vector<std::string>>() : std::vector<std::string>{};
+        return ServeWeb(result["port"].as<int>(), result["listen"].as<std::string>(), hostNames);
     }
     else if (cmd == "generate")
     {

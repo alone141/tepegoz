@@ -6,12 +6,15 @@
     --text: #1c2026;
     --dim: #5d6672;
     --line: #dfe3e8;
+    --accent: #0b5cad;
+    --accent-text: #ffffff;
     --running: #1a7f37;
     --starting: #9a6700;
     --unhealthy: #cf222e;
     --stopped: #6e7781;
     --unknown: #8250df;
     --notice-back: #fff1f0;
+    --shade: rgba(20, 24, 30, 0.45);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -21,13 +24,21 @@
         --text: #e3e7ec;
         --dim: #9aa4b1;
         --line: #2f3742;
+        --accent: #4c9be8;
+        --accent-text: #0d1117;
         --running: #3fb950;
         --starting: #d29922;
         --unhealthy: #ff7b72;
         --stopped: #8b949e;
         --unknown: #bc8cff;
         --notice-back: #3a1d1d;
+        --shade: rgba(0, 0, 0, 0.6);
     }
+}
+
+/* A hidden element stays hidden whatever display its class gives it. */
+[hidden] {
+    display: none !important;
 }
 
 html {
@@ -38,19 +49,78 @@ html {
 
 body {
     margin: 0 auto;
-    max-width: 1100px;
-    padding: 24px 16px 48px;
+    max-width: 1180px;
+    padding: 20px 16px 48px;
+}
+
+button {
+    font: inherit;
+}
+
+.top {
+    align-items: flex-start;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    justify-content: space-between;
 }
 
 h1 {
     font-size: 22px;
     font-weight: 600;
-    margin: 0 0 4px;
+    margin: 0 0 2px;
 }
 
 .summary {
     color: var(--dim);
-    margin: 0 0 16px;
+    margin: 0;
+}
+
+.user {
+    align-items: baseline;
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.user-label {
+    color: var(--dim);
+}
+
+.user-name {
+    font-weight: 600;
+}
+
+button.link {
+    background: none;
+    border: 0;
+    color: var(--accent);
+    cursor: pointer;
+    padding: 0 2px;
+    text-decoration: underline;
+}
+
+.views {
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    gap: 4px;
+    margin: 16px 0;
+}
+
+.views button {
+    background: none;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--dim);
+    cursor: pointer;
+    font-weight: 600;
+    margin-bottom: -1px;
+    padding: 8px 12px;
+}
+
+.views button.current {
+    border-bottom-color: var(--accent);
+    color: var(--text);
 }
 
 .notice {
@@ -149,13 +219,127 @@ tbody tr + tr td {
     color: var(--dim);
 }
 
+.actions {
+    text-align: right;
+}
+
+button.small {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--text);
+    cursor: pointer;
+    font-size: 13px;
+    margin-left: 4px;
+    padding: 2px 8px;
+}
+
+button.small:hover:not(:disabled) {
+    border-color: var(--accent);
+}
+
+button.small:disabled {
+    cursor: default;
+    opacity: 0.4;
+}
+
 /* The table shows the last report it got; dimmed, since that report is old. */
 .stale tbody {
     opacity: 0.5;
 }
 
-.note {
+.note,
+.empty-list {
     color: var(--dim);
     font-size: 13px;
+    margin: 12px 2px;
+}
+
+.message {
     margin: 12px 2px 0;
+}
+
+.message.failed {
+    color: var(--unhealthy);
+}
+
+.overlay {
+    align-items: center;
+    background: var(--shade);
+    bottom: 0;
+    display: flex;
+    justify-content: center;
+    left: 0;
+    padding: 16px;
+    position: fixed;
+    right: 0;
+    top: 0;
+}
+
+.name-form {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-sizing: border-box;
+    max-width: 420px;
+    padding: 20px 22px;
+    width: 100%;
+}
+
+.name-form h2 {
+    font-size: 18px;
+    margin: 0 0 8px;
+}
+
+.name-form p {
+    color: var(--dim);
+    margin: 0 0 14px;
+}
+
+.name-form label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+.name-form input {
+    background: var(--page);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    box-sizing: border-box;
+    color: var(--text);
+    font: inherit;
+    padding: 6px 8px;
+    width: 100%;
+}
+
+.name-form .problem {
+    color: var(--unhealthy);
+    margin: 8px 0 0;
+}
+
+.form-buttons {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 16px;
+}
+
+button.primary,
+button.secondary {
+    border-radius: 4px;
+    cursor: pointer;
+    padding: 6px 14px;
+}
+
+button.primary {
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    color: var(--accent-text);
+}
+
+button.secondary {
+    background: none;
+    border: 1px solid var(--line);
+    color: var(--text);
 }

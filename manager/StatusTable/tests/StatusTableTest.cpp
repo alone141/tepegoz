@@ -319,3 +319,60 @@ TEST(StatusTableTest, TableWithoutAMarkHasNoNote)
     EXPECT_EQ(text.find("restart to apply"), std::string::npos);
     EXPECT_EQ(text.find('*'), std::string::npos);
 }
+
+TEST(StatusTableTest, CellsOfRunningServiceHoldItsValues)
+{
+    status_table::StatusTable table{};
+    status_table::ServiceSample sample = Sample("server", status_table::ServiceState::Running, 10);
+    table.Update({sample});
+    // Half a second of CPU time in one second.
+    sample.cpuUsec += 500000;
+    sample.snapshotNs += second_ns;
+    table.Update({sample});
+    const status_table::RowCells cells = table.Cells(sample);
+    EXPECT_EQ(cells.pid, "10");
+    EXPECT_EQ(cells.uptime, "01:31");
+    EXPECT_EQ(cells.cpuPercent, "50.0");
+    EXPECT_EQ(cells.memory, "100.0 MB");
+    EXPECT_FALSE(cells.gpuPercent.has_value());
+    EXPECT_FALSE(cells.vram.has_value());
+    EXPECT_FALSE(cells.heartbeat.has_value());
+}
+
+TEST(StatusTableTest, CellsOfStoppedServiceAreEmpty)
+{
+    status_table::StatusTable table{};
+    const status_table::ServiceSample sample = Sample("server", status_table::ServiceState::Stopped, -1);
+    table.Update({sample});
+    const status_table::RowCells cells = table.Cells(sample);
+    EXPECT_FALSE(cells.pid.has_value());
+    EXPECT_FALSE(cells.uptime.has_value());
+    EXPECT_FALSE(cells.cpuPercent.has_value());
+    EXPECT_FALSE(cells.memory.has_value());
+    EXPECT_FALSE(cells.heartbeat.has_value());
+}
+
+TEST(StatusTableTest, CellsTellMissedHeartbeatsAndTheAgeOfTheLast)
+{
+    status_table::StatusTable table{};
+    status_table::ServiceSample silent = Sample("silent", status_table::ServiceState::Unhealthy, 10);
+    silent.missedBeats = 7;
+    status_table::ServiceSample beating = Sample("beating", status_table::ServiceState::Running, 11);
+    beating.lastSeenNs = beating.snapshotNs - second_ns / 2;
+    table.Update({silent, beating});
+    EXPECT_EQ(table.Cells(silent).heartbeat, "7 missed");
+    EXPECT_EQ(table.Cells(beating).heartbeat, "0.5s ago");
+}
+
+TEST(StatusTableTest, CellsHoldTheGpuOnlyWhenSampled)
+{
+    status_table::StatusTable table{};
+    status_table::ServiceSample sample = Sample("render", status_table::ServiceState::Running, 10);
+    sample.gpuState = status_table::GpuState::Sampled;
+    sample.gpuPercent = 35;
+    sample.vramBytes = 512 * mib;
+    table.Update({sample});
+    const status_table::RowCells cells = table.Cells(sample);
+    EXPECT_EQ(cells.gpuPercent, "35");
+    EXPECT_EQ(cells.vram, "512.0 MB");
+}

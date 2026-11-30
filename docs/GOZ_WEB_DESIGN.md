@@ -84,15 +84,16 @@ Done on 2026-11-30 on the branch `feature/goz-web`, built with GCC 10.5 as C++20
 - **The library has grown** a WebSocket server and a client for server-sent events since the facts were read.
   Neither is used.
 
-**One thing is open: a request that gets no answer.** In WSL1, now and then a request to the library's server
-gets no answer. The server finds nothing to read on the new connection for the 5 s it waits and closes it.
+**A request that gets no answer, in WSL1.** Now and then a request to the gateway gets no answer there. The
+server finds nothing to read on the new connection for the 5 s it waits and closes it.
 
 - **How often:** with the library alone, 2 of 4,000 requests. In the gateway's tests, 2 of 80 runs of its suite
-  had one, and so did the one run of all 625 tests of the tree together, where it failed one test. The suite is
-  not steady in WSL1.
-- **Not the cause:** the gateway's code and ZeroMQ, since the library alone shows it.
-- **Not known:** whether WSL1 or the library is. That needs one run on a real Linux kernel, with the program
-  and steps in [goz-web-trial/README.md](goz-web-trial/README.md). **It should be settled before step 1.**
+  had one in the trial, and more after step 1, whose tests make more requests. The suite is not steady in WSL1.
+- **Where it lies (found after step 1):** in WSL1's sockets, not in the library or the gateway. Plain sockets in
+  Python, with no HTTP library, lose the request the same way: 2 of 3,000, and 6 of 3,000 when another connection
+  had just closed. Their `poll` never reports the data that was sent.
+- **Not yet done:** a run on a real Linux kernel, to see it fall to 0 there. The two programs and the steps are in
+  [goz-web-trial/README.md](goz-web-trial/README.md).
 
 **Checked:**
 
@@ -108,20 +109,77 @@ gets no answer. The server finds nothing to read on the new connection for the 5
 
 - **Firefox 75.** The page was opened in a current browser only. It is written to that version's limits from
   what I know of them, not from a run.
-- **A real Linux kernel.** Everything ran in WSL1. The open point above needs it, and so does the test that a
-  second gateway on one port is refused.
+- **A real Linux kernel.** Everything ran in WSL1. The WSL1 fault above should vanish there, and the test that
+  a second gateway on one port is refused only runs there.
 - **Under systemd,** as a unit with its own account.
 - **A long run.** Nothing ran for more than minutes, so a slow leak of memory or threads would not have shown.
 
 ### Left for step 1
 
-- **The rules of the status table are written twice.** `WebGateway.cpp` repeats what `StatusTable.cpp` does for
-  the heartbeat column and for when a cell has no value. Step 1 should have `StatusTable` give the cells of a
-  row, so `tepegoz status` and the page cannot drift apart.
-- **The listen address is fixed** to 127.0.0.1 on the command line. Opening it comes with the login, together
-  with the setting for the names the gateway accepts in `Host`.
-- **The gateway prints to its standard output** and does not use `Logger`.
+These were left by the trial; step 1 settled the first two. See [Step 1](#step-1).
+
+- **The rules of the status table were written twice.** `StatusTable` now gives the cells of a row
+  (`StatusTable::Cells`), which `tepegoz status` and the page both use.
+- **The listen address was fixed** to 127.0.0.1. `--listen` and `--host` now set it and the names accepted.
+- **The gateway prints to its standard output** and does not use `Logger`. Under systemd that output goes to the
+  journal, which is where its record of actions is read.
 - **The name on the page** is the plain word Tepegöz, with no mark. Both are still yours to choose.
+
+## Step 1
+
+Done on 2026-11-30, on `feature/goz-web`, after your decisions of that day (see
+[Decisions that are yours](#decisions-that-are-yours)).
+
+**The gateway is split by area,** so the areas still to come can be written side by side:
+
+| File | What it does |
+|---|---|
+| `HttpServer.cpp` | The only file that includes `httplib.h`. Handlers see the server's own small request and response types, so the library can be replaced in this one file. It also holds the `Host` and `Origin` checks, the name check and the limits. |
+| `ReportFeed.cpp` | Follows the reports on 6667 and keeps the newest as the page's JSON |
+| `EventStream.cpp` | The one stream per page. Each area adds a part to it; the stream wakes on any change and sends each part's news. |
+| `ActionLog.cpp` | Who did what: printed to the gateway's output, and the last 200 kept for the page |
+| `CommandSender.cpp` | Start, stop and restart, sent as Göz sends them: identity `GUI`, a new connection for each, waiting up to 10 s for accepted or refused |
+| `StatusArea.cpp`, `CommandArea.cpp`, `ActivityArea.cpp` | The requests of each area, declared in `Areas.hpp` |
+
+**A name instead of a login,** as you decided:
+
+- **On the page:** it asks for a name before anything else and keeps it in the browser.
+- **With every change:** a request that changes something must carry the name in the header `X-Tepegoz-User`.
+  The gateway refuses it without one.
+- **The record:** each action is written with the name and the address it came from, such as
+  `Action by Ayşe from 10.0.0.7: restart flaky: accepted by the manager`. It goes to the gateway's output, and
+  the page's **Activity** view shows the last 200.
+- **What it is not:** the name is not checked, so anyone who reaches the page can act under any name. Viewing
+  needs no name at the server.
+- **Other sites:** a web page on another site cannot make a browser send that header without the gateway's
+  consent, which it never gives. The header therefore also does the work a session cookie would have done
+  against them. An `Origin` that is not the gateway's own is refused too.
+
+**Reaching it from other machines:**
+
+- **The default stays 127.0.0.1.** `tepegoz web --listen 0.0.0.0` serves every address of the machine, and then
+  says at start that anyone who reaches the port can act.
+- **Accepted names:** the gateway takes the machine's name and its addresses in `Host`. `--host NAME` adds a name
+  such as one the machine has in DNS.
+
+**The page** is a frame (`app.js`) with the name, the views, and the one stream, and one file per view:
+`services.js` (the table, with **Start**, **Stop** and **Restart** on each row) and `activity.js`. Every file in
+the page folder is compiled in, so a view is added by adding its file.
+
+**Checked** in WSL1:
+
+- **The gateway's 44 tests,** 9 of them with a stand-in broker for the commands, and 4 new ones for
+  `StatusTable::Cells`. Repeated many times they fail now and then in WSL1, each time a request with no answer
+  for 5 s: the WSL1 fault above. A test that aborted the program after such a failure was fixed.
+- **The rest of the tree:** all its tests and the 12 scenarios pass with step 1 in it.
+- **A real run:** the real manager with the test services and `tepegoz web` beside it, in a current browser. The
+  page asked for a name; **Stop** and **Start** on `steady` were accepted by the manager, and both showed in
+  **Activity** and in the gateway's output.
+
+**Not checked:** Firefox 75, a real Linux kernel, and a second browser tab or machine acting at the same time.
+
+**Still the case:** the gateway takes the identity `GUI` for each command, so a Göz running at the same time
+loses its connection's identity until its next command. It is the known limit that step 6 removes.
 
 ## What Göz does today, and where each part would go
 
@@ -217,8 +275,10 @@ start:
 
 - **Login:** a password, checked against a `crypt(3)` hash in a file that only the gateway's account can read.
   `openssl passwd -6` makes such a hash. The file is separate from `tepegoz.yaml`, which others may read.
+  *You decided on 2026-11-30 against a password: the page asks for a name, which is recorded and not checked.
+  See [Step 1](#step-1).*
 - **Session:** a random token from `getrandom`, in a cookie marked `HttpOnly` and `SameSite=Strict`, with an
-  expiry.
+  expiry. *Not needed without a password: the name travels in a header with each request.*
 - **Where a request comes from:** every request that changes something is refused unless its `Origin` and `Host`
   name the gateway itself. The accepted names are a setting.
 - **Limits:** on login attempts, request size, open streams and idle time.
@@ -340,14 +400,20 @@ Sizes I expect: 2,000 to 3,000 lines of C++ for the gateway with tests of about 
 
 ## Decisions that are yours
 
-1. **Go or no, and when.** My recommendation: yes, starting with the trial, after the next release.
-2. **Where it runs.** A second, unprivileged process (recommended), or inside the manager.
+Decided on 2026-11-30: 1 (go ahead now), 3, 5 and 6, as each line says.
+
+1. **Go or no, and when.** My recommendation: yes, starting with the trial, after the next release. *You started
+   it on 2026-11-30.*
+2. **Where it runs.** A second, unprivileged process (recommended), or inside the manager. *Built as the second
+   process; how its account is made is still open.*
 3. **Who has to log in.** Everyone, or only those who send commands and register. And one password, or one for
-   viewing and one for control.
+   viewing and one for control. *Decided: no password, a required name to see who did what.*
 4. **Transport.** Plain HTTP first and TLS with step 6 (recommended), or TLS from the start, with Mbed TLS
    bundled or a proxy in front.
 5. **Registering through the page.** Bound to `RemoteRegistration` (recommended), or a switch of its own.
+   *Decided: bound to `RemoteRegistration`.*
 6. **Recording logs.** A download in the browser, or files the gateway writes on the manager's machine.
+   *Decided: the gateway records on the manager's machine, and the page downloads the files.*
 7. **The change-over.** One release with both Göz and the page, or a switch in one release as the rename was.
 8. **The name and the mark** of the page.
 9. **The port.** 6672 would follow the others.
@@ -358,12 +424,19 @@ Sizes I expect: 2,000 to 3,000 lines of C++ for the gateway with tests of about 
 - **Step 0 is done,** on the branch `feature/goz-web`: cpp-httplib 0.67.0 is bundled under
   `manager/third_party/cpp-httplib/` and recorded in `third_party/README.md`, the module is `manager/WebGateway/`,
   and `web` has joined the other commands in `HelperFunctions.cpp`.
-- **Step 1 starts from** [Left for step 1](#left-for-step-1) in the trial's section.
+- **Step 1 is done,** with start, stop and restart of step 2; see [Step 1](#step-1).
 - **Two of the clients the gateway needs are built** (2026-11-30), with tests, but not used by it yet:
   - `manager/JournalClient`, the journal server's requests on 6670 and the parsing of their answers;
   - `manager/BrokerStatus`, the broker's status and events on 6669, with message rates and the last 500 events.
+- **What is left can be built side by side,** one area each, as a new `*Area.cpp`, a part of the event stream if
+  it pushes news, and a view file in the page folder:
+  - the network manager's page, from `BrokerStatus`;
+  - logs: the manager's page, a service's **Journal**, **cgroup PIDs** and a process's log from `JournalClient`,
+    and recording on the manager's machine with downloads;
+  - the service dialog and the registry, with changes from another machine only under `RemoteRegistration`;
+  - graph history, the systemd unit for `tepegoz web`, the install and the documents.
 - **Check the library facts again** before taking a newer version. They are from 2026-11-27, and the library
   changes fast.
 - **The stand-in for tests:** `StatusClientTest.cpp` has a `FakeManager` to start from. `gui/mock_publisher.py`
   speaks all five protocols and is the fastest way to look at a page without a manager.
-- **The decisions above** come before step 1, except the name and the mark, which can wait for the first view.
+- **The decisions still open:** 2's account, 4, 7, 8, 9 and 10. None blocks the areas above.

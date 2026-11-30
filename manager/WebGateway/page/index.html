@@ -7,33 +7,36 @@
 <link rel="stylesheet" href="goz.css">
 </head>
 <body>
-<header>
-    <h1>Tepegöz</h1>
-    <p id="summary" class="summary">Waiting for the first report</p>
-    <p id="notice" class="notice" role="status" hidden></p>
-</header>
-<main>
-    <div class="scroll">
-        <table id="services">
-            <thead>
-                <tr>
-                    <th scope="col">Name</th>
-                    <th scope="col">State</th>
-                    <th scope="col" class="number">PID</th>
-                    <th scope="col" class="number">Uptime</th>
-                    <th scope="col" class="number">CPU %</th>
-                    <th scope="col" class="number">Memory</th>
-                    <th scope="col" class="number gpu">GPU %</th>
-                    <th scope="col" class="number gpu">VRAM</th>
-                    <th scope="col">Heartbeat</th>
-                    <th scope="col" class="number">Restarts</th>
-                </tr>
-            </thead>
-            <tbody></tbody>
-        </table>
+<header class="top">
+    <div class="title">
+        <h1>Tepegöz</h1>
+        <p id="summary" class="summary">Waiting for the first report</p>
     </div>
-    <p id="restart-note" class="note" hidden>* restart to apply: a reloaded definition takes effect at the service's next start</p>
-</main>
-<script src="goz.js"></script>
+    <div class="user" id="user" hidden>
+        <span class="user-label">You are</span>
+        <span id="user-name" class="user-name"></span>
+        <button type="button" id="user-change" class="link">Change</button>
+    </div>
+</header>
+<nav id="views" class="views" aria-label="Views"></nav>
+<p id="notice" class="notice" role="status" hidden></p>
+<main id="main"></main>
+<div id="name-box" class="overlay" hidden>
+    <form id="name-form" class="name-form" novalidate>
+        <h2>Who is this?</h2>
+        <p>Your name is recorded with everything you start, stop or restart here, so that others can see who did
+            what. It is not checked.</p>
+        <label for="name-input">Your name</label>
+        <input id="name-input" name="name" type="text" autocomplete="name" spellcheck="false">
+        <p id="name-problem" class="problem" hidden></p>
+        <div class="form-buttons">
+            <button type="button" id="name-cancel" class="secondary" hidden>Cancel</button>
+            <button type="submit" class="primary">Continue</button>
+        </div>
+    </form>
+</div>
+<script src="app.js"></script>
+<script src="services.js"></script>
+<script src="activity.js"></script>
 </body>
 </html>

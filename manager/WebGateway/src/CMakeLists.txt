@@ -1,8 +1,13 @@
 # The page's files are compiled into the library, so the program needs nothing installed beside it. EmbedPage.cmake
-# writes them into PageFiles.cpp as arrays of bytes, at build time and again whenever one of them changes.
+# writes every file of the page folder into PageFiles.cpp as arrays of bytes, at build time and again whenever one
+# of them changes. A file added to the folder is picked up when CMake runs again, which the glob makes happen.
 set(page_dir ${CMAKE_CURRENT_SOURCE_DIR}/../page)
-set(page_files index.html goz.css goz.js)
-list(TRANSFORM page_files PREPEND ${page_dir}/ OUTPUT_VARIABLE page_paths)
+file(GLOB page_paths CONFIGURE_DEPENDS ${page_dir}/*)
+set(page_files "")
+foreach(page_path IN LISTS page_paths)
+    get_filename_component(page_file ${page_path} NAME)
+    list(APPEND page_files ${page_file})
+endforeach()
 list(JOIN page_files "|" page_names)
 set(page_source ${CMAKE_CURRENT_BINARY_DIR}/PageFiles.cpp)
 add_custom_command(
@@ -13,10 +18,24 @@ add_custom_command(
     COMMENT "Compiling the page's files into PageFiles.cpp"
     VERBATIM)
 
-add_library(web_gateway STATIC WebGateway.cpp ${page_source})
+# One source file per area of the page (Areas.hpp), so areas can be written side by side. Only HttpServer.cpp
+# includes httplib.h, which takes the compiler about 13 s and 0.6 GB; the others see the server through
+# HttpServer.hpp, so the library can be replaced in that one file.
+add_library(web_gateway STATIC
+    WebGateway.cpp
+    HttpServer.cpp
+    EventStream.cpp
+    ReportFeed.cpp
+    ActionLog.cpp
+    CommandSender.cpp
+    StatusArea.cpp
+    CommandArea.cpp
+    ActivityArea.cpp
+    ${page_source})
 target_include_directories(web_gateway PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../include)
-# PageFiles.hpp, for the written PageFiles.cpp in the build folder.
+# The private headers, and PageFiles.hpp for the written PageFiles.cpp in the build folder.
 target_include_directories(web_gateway PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-# The header names no HTTP, ZeroMQ or report type. Only WebGateway.cpp includes httplib.h, which takes the
-# compiler about 13 s.
-target_link_libraries(web_gateway PRIVATE status_client status_table service_registry cppzmq-static cpp_httplib)
+# The command layout is a header-only struct of Tepegoz; its library is not needed.
+target_include_directories(web_gateway PRIVATE $<TARGET_PROPERTY:Tepegoz,INTERFACE_INCLUDE_DIRECTORIES>)
+target_link_libraries(web_gateway
+    PRIVATE status_client status_table service_registry cppzmq-static cpp_httplib Threads::Threads)

@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace status_table
 {
@@ -14,22 +15,35 @@ namespace web_gateway
 {
 
 constexpr std::string_view default_reports_endpoint = "tcp://127.0.0.1:6667";
-// This machine only: the trial has no login, so nothing else may reach it.
+constexpr std::string_view default_commands_endpoint = "tcp://127.0.0.1:5557";
+// This machine only, unless the gateway is told to listen on another address.
 constexpr std::string_view default_listen_address = "127.0.0.1";
 constexpr int default_port = 6672;
 // As a port: whichever one is free. Port() tells which it became.
 constexpr int any_free_port = 0;
 // Each open stream of events holds one of the server's threads, so their number has a limit.
 constexpr int max_streams = 16;
-// Without a new report for this long, a stream says how long it has been quiet.
+// Without anything new for this long, a stream says how long the manager has been quiet.
 constexpr std::chrono::milliseconds quiet_period{1000};
+// How long a command waits for the manager's answer, as in Göz.
+constexpr std::chrono::milliseconds default_command_timeout{10000};
+// The request header with the name the person gave, percent-encoded UTF-8. A request that changes something must
+// have it. A browser sends such a header only to the page's own server, which is also what keeps other sites out.
+constexpr std::string_view user_header = "X-Tepegoz-User";
+constexpr std::size_t max_user_bytes = 64;
+// The actions kept for the page's activity list.
+constexpr std::size_t max_actions = 200;
 
-// Where the manager's reports come from and where the page is served.
+// Where the manager is, and where and how the page is served.
 struct Settings
 {
     std::string reports{default_reports_endpoint};
+    std::string commands{default_commands_endpoint};
     std::string listenAddress{default_listen_address};
+    // More names the page may be reached by, besides this machine's own; see HostNames.
+    std::vector<std::string> extraHostNames;
     int port = default_port;
+    std::chrono::milliseconds commandTimeout = default_command_timeout;
 };
 
 enum class StartCode
@@ -39,8 +53,17 @@ enum class StartCode
     BindFailed,
 };
 
+enum class UserCode
+{
+    Ok,
+    Missing,
+    Malformed,
+    TooLong,
+};
+
 /**
- * @brief Write the newest report as the JSON the page reads, with the texts tepegoz status would show.
+ * @brief Write the newest report as the JSON the page reads: each service's figures, and the texts tepegoz status
+ *        shows for them.
  * @param table The table that took the report. Its CPU figures need two reports of the same process.
  * @param machine The name of the manager's machine.
  * @return One JSON object on one line: the machine and a list of its services.
@@ -48,21 +71,41 @@ enum class StartCode
 std::string ServicesJson(const status_table::StatusTable& table, std::string_view machine);
 
 /**
- * @brief Tell whether a request's Host header names this gateway, so another site's name cannot stand in for it.
- * @param host The header's value, such as "localhost:6672".
- * @param listenAddress The address the gateway listens on.
- * @param port The port it listens on.
- * @return true for localhost, 127.0.0.1, [::1] or @p listenAddress with @p port; without a port only on port 80.
+ * @brief List the names a request may give in its Host header to reach this gateway.
+ * @param listenAddress The address the gateway listens on. On 0.0.0.0 or :: the machine's name and the addresses
+ *        of its interfaces are added.
+ * @param extra More names, such as one the machine has in DNS.
+ * @return localhost, 127.0.0.1, [::1], @p listenAddress and the rest, each once. IPv6 addresses are in brackets.
  */
-bool IsOwnHost(std::string_view host, std::string_view listenAddress, int port);
+std::vector<std::string> HostNames(std::string_view listenAddress, const std::vector<std::string>& extra);
 
-// Serves the page and the manager's reports over HTTP. It follows the reports on a thread of its own.
+/**
+ * @brief Tell whether a Host header, or the host and port of an Origin, names this gateway.
+ * @param host The value, such as "localhost:6672".
+ * @param names The names it may give, as HostNames returns them. Letter case does not count.
+ * @param port The port the gateway listens on.
+ * @return true for one of @p names with @p port; without a port only when @p port is 80.
+ */
+bool IsOwnHost(std::string_view host, const std::vector<std::string>& names, int port);
+
+// out is the decoded name; the code says what is wrong when there is none.
+/**
+ * @brief Read the name a person gave from the value of user_header.
+ * @param header The header's value: UTF-8, percent-encoded. Blanks around the name are dropped.
+ * @param out Receives the name on success.
+ * @return UserCode::Ok; Missing for an empty value; Malformed for bad encoding, invalid UTF-8 or a control
+ *         character; TooLong beyond max_user_bytes.
+ */
+UserCode ReadUser(std::string_view header, std::string& out);
+
+// Serves the page and the manager's reports over HTTP, and passes the page's commands to the manager. It follows
+// the reports on a thread of its own.
 class WebGateway
 {
 public:
     /**
      * @brief Keep the settings. Nothing is opened before Start.
-     * @param settings Where the reports come from and where the page is served.
+     * @param settings Where the manager is and where the page is served.
      */
     explicit WebGateway(Settings settings);
 
@@ -99,7 +142,7 @@ private:
 
 /**
  * @brief Serve until the process gets SIGINT or SIGTERM, printing where the page is. Call it before any thread starts.
- * @param settings Where the reports come from and where the page is served.
+ * @param settings Where the manager is and where the page is served.
  * @return StartCode::Ok after a signal stopped it, or BindFailed when the address and port cannot be opened.
  */
 StartCode ServeUntilSignalled(const Settings& settings);

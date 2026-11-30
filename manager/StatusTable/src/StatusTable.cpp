@@ -133,25 +133,35 @@ std::string ClockText(std::int64_t ns)
     return std::string{buffer};
 }
 
-Cell HeartbeatCell(const ServiceSample& sample)
+std::optional<std::string> HeartbeatText(const ServiceSample& sample, bool alive)
 {
-    if (!IsAlive(sample.state) || sample.pid <= 0)
+    if (!alive)
     {
-        return Cell{std::string{no_value}, {}};
+        return std::nullopt;
     }
 
     if (sample.missedBeats > 0)
     {
-        return Cell{std::to_string(sample.missedBeats) + " missed", color_red};
+        return std::to_string(sample.missedBeats) + " missed";
     }
 
     const std::chrono::nanoseconds sinceStart{sample.lastSeenNs - sample.startNs};
     if (sample.lastSeenNs <= 0 || sinceStart < heartbeat_after_start)
     {
+        return std::nullopt;
+    }
+
+    return FormatDuration(std::chrono::nanoseconds{sample.snapshotNs - sample.lastSeenNs}) + " ago";
+}
+
+Cell Shown(const std::optional<std::string>& text, std::string_view color = {})
+{
+    if (!text.has_value())
+    {
         return Cell{std::string{no_value}, {}};
     }
 
-    return Cell{FormatDuration(std::chrono::nanoseconds{sample.snapshotNs - sample.lastSeenNs}) + " ago", {}};
+    return Cell{text.value(), color};
 }
 
 std::string CountsText(const std::vector<ServiceSample>& report)
@@ -352,28 +362,23 @@ std::string StatusTable::Render(const TableOptions& options) const
     columns.push_back(Column{"HEARTBEAT", Align::Left});
     columns.push_back(Column{"RESTARTS", Align::Right});
 
-    const Cell none{std::string{no_value}, {}};
     std::vector<std::vector<Cell>> rows{};
     for (const ServiceSample& sample : report)
     {
-        const bool alive = IsAlive(sample.state) && sample.pid > 0;
-        const std::optional<double> percent = CpuPercent(sample.name);
+        const RowCells cells = Cells(sample);
         std::vector<Cell> row{};
         row.push_back(Cell{sample.restartToApply ? sample.name + std::string{restart_mark} : sample.name, {}});
         row.push_back(Cell{std::string{StateName(sample.state)}, StateColor(sample.state)});
-        row.push_back(alive ? Cell{std::to_string(sample.pid), {}} : none);
-        row.push_back(alive && sample.startNs > 0
-                          ? Cell{FormatDuration(std::chrono::nanoseconds{sample.snapshotNs - sample.startNs}), {}}
-                          : none);
-        row.push_back(alive && percent.has_value() ? Cell{OneDecimal(percent.value()), {}} : none);
-        row.push_back(alive ? Cell{FormatBytes(sample.memoryBytes), {}} : none);
+        row.push_back(Shown(cells.pid));
+        row.push_back(Shown(cells.uptime));
+        row.push_back(Shown(cells.cpuPercent));
+        row.push_back(Shown(cells.memory));
         if (gpu)
         {
-            const bool sampled = alive && sample.gpuState == GpuState::Sampled;
-            row.push_back(sampled && sample.gpuPercent >= 0 ? Cell{std::to_string(sample.gpuPercent), {}} : none);
-            row.push_back(sampled ? Cell{FormatBytes(sample.vramBytes), {}} : none);
+            row.push_back(Shown(cells.gpuPercent));
+            row.push_back(Shown(cells.vram));
         }
-        row.push_back(HeartbeatCell(sample));
+        row.push_back(Shown(cells.heartbeat, sample.missedBeats > 0 ? color_red : std::string_view{}));
         row.push_back(Cell{std::to_string(sample.restarts), {}});
         rows.push_back(row);
     }
@@ -434,6 +439,40 @@ std::optional<double> StatusTable::CpuPercent(std::string_view name) const
     }
 
     return cpu.at(key);
+}
+
+RowCells StatusTable::Cells(const ServiceSample& sample) const
+{
+    RowCells cells{};
+    const bool alive = IsAlive(sample.state) && sample.pid > 0;
+    cells.heartbeat = HeartbeatText(sample, alive);
+    if (!alive)
+    {
+        return cells;
+    }
+
+    cells.pid = std::to_string(sample.pid);
+    if (sample.startNs > 0)
+    {
+        cells.uptime = FormatDuration(std::chrono::nanoseconds{sample.snapshotNs - sample.startNs});
+    }
+
+    const std::optional<double> percent = CpuPercent(sample.name);
+    if (percent.has_value())
+    {
+        cells.cpuPercent = OneDecimal(percent.value());
+    }
+
+    cells.memory = FormatBytes(sample.memoryBytes);
+    if (sample.gpuState == GpuState::Sampled)
+    {
+        if (sample.gpuPercent >= 0)
+        {
+            cells.gpuPercent = std::to_string(sample.gpuPercent);
+        }
+        cells.vram = FormatBytes(sample.vramBytes);
+    }
+    return cells;
 }
 
 const std::vector<ServiceSample>& StatusTable::Report() const

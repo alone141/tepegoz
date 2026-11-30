@@ -1,9 +1,11 @@
 find_package(Threads REQUIRED)
 
 include(GoogleTest)
-add_executable(web_gateway_tests WebGatewayTest.cpp)
-# The tests run a stand-in manager that publishes reports, and ask the gateway as a browser would, with the
-# client of the same HTTP library.
+# One test file per area of the page, sharing the stand-ins of GatewayTestSupport: a report publisher and a broker
+# on ZeroMQ sockets of their own. They ask the gateway as a browser would, with the client of the same HTTP library.
+add_executable(web_gateway_tests
+    GatewayTestSupport.cpp
+    WebGatewayTest.cpp)
 target_include_directories(web_gateway_tests
     PRIVATE
         $<TARGET_PROPERTY:Process,INTERFACE_INCLUDE_DIRECTORIES>

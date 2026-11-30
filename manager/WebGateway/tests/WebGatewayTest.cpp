@@ -2,115 +2,54 @@
 
 #include "WebGateway.hpp"
 #include "ConfigSection.hpp"
+#include "GatewayTestSupport.hpp"
 #include "RuntimeHealth.hpp"
 #include "StatusTable.hpp"
+#include "TepegozCommands.hpp"
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <httplib.h>
 #include <netinet/in.h>
 #include <string>
-#include <string_view>
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
-#include <utility>
 #include <vector>
-#include <zmq.hpp>
 
 namespace
 {
 
 using Clock = std::chrono::steady_clock;
-
-constexpr std::chrono::milliseconds report_period{50};
-constexpr std::chrono::milliseconds ask_again_after{20};
-constexpr std::chrono::seconds answer_timeout{5};
-// Long enough for a stream to notice that its reader has gone: it writes at least once each quiet_period.
-constexpr std::chrono::seconds stream_close_timeout{10};
-constexpr std::int64_t nanoseconds_per_second = 1000000000;
-constexpr std::uint64_t megabyte = 1024 * 1024;
-constexpr int ok = 200;
-constexpr int forbidden = 403;
-constexpr int service_unavailable = 503;
-constexpr const char* loopback = "127.0.0.1";
-// Nothing listens on port 1, so a gateway sent there gets no report.
-constexpr const char* no_manager = "tcp://127.0.0.1:1";
-
-// A service that has run for 90 s.
-status_table::ServiceSample Sample(const std::string& name, status_table::ServiceState state, int pid)
-{
-    status_table::ServiceSample sample{};
-    sample.name = name;
-    sample.state = state;
-    sample.pid = pid;
-    sample.memoryBytes = 64 * megabyte;
-    sample.startNs = 1000 * nanoseconds_per_second;
-    sample.lastSeenNs = sample.startNs;
-    sample.snapshotNs = sample.startNs + 90 * nanoseconds_per_second;
-    return sample;
-}
-
-tepegoz::DetailedHealthReport Record(const std::string& name, tepegoz::RuntimeState state, int pid)
-{
-    tepegoz::DetailedHealthReport record{};
-    std::strncpy(record.processName, name.c_str(), sizeof(record.processName) - 1);
-    record.pid = pid;
-    record.runtimeHealth.state = state;
-    record.memoryUsageInBytes = 64 * megabyte;
-    record.snapshotTime = std::chrono::system_clock::now();
-    record.runtimeHealth.startTime = record.snapshotTime - std::chrono::seconds{90};
-    record.runtimeHealth.lastSeen = record.runtimeHealth.startTime;
-    return record;
-}
-
-// A stand-in manager: publishes its services' reports as the real one does.
-class FakeManager
-{
-public:
-    explicit FakeManager(std::vector<tepegoz::DetailedHealthReport> services)
-        : services{std::move(services)}
-        , publisher{context, zmq::socket_type::pub}
-    {
-        publisher.set(zmq::sockopt::linger, 0);
-        publisher.bind("tcp://127.0.0.1:*");
-        endpoint = publisher.get(zmq::sockopt::last_endpoint);
-        thread = std::thread{[this] { Run(); }};
-    }
-
-    FakeManager(const FakeManager&) = delete;
-    FakeManager& operator=(const FakeManager&) = delete;
-
-    ~FakeManager()
-    {
-        running = false;
-        thread.join();
-    }
-
-    std::string endpoint;
-
-private:
-    void Run()
-    {
-        while (running)
-        {
-            std::string bytes(services.size() * sizeof(tepegoz::DetailedHealthReport), '\0');
-            std::memcpy(bytes.data(), services.data(), bytes.size());
-            (void)publisher.send(zmq::buffer(bytes), zmq::send_flags::none);
-            std::this_thread::sleep_for(report_period);
-        }
-    }
-
-    std::vector<tepegoz::DetailedHealthReport> services;
-    zmq::context_t context;
-    zmq::socket_t publisher;
-    std::atomic<bool> running{true};
-    std::thread thread;
-};
+using gateway_test::BrokerAnswer;
+using gateway_test::CommandFixture;
+using gateway_test::FakeManager;
+using gateway_test::Holds;
+using gateway_test::ReadStream;
+using gateway_test::Record;
+using gateway_test::Sample;
+using gateway_test::ServicesOnceReported;
+using gateway_test::SettingsFor;
+using gateway_test::StreamStatus;
+using gateway_test::WithUser;
+using gateway_test::answer_timeout;
+using gateway_test::ask_again_after;
+using gateway_test::bad_request;
+using gateway_test::decoded_user;
+using gateway_test::encoded_user;
+using gateway_test::forbidden;
+using gateway_test::gateway_timeout;
+using gateway_test::loopback;
+using gateway_test::nanoseconds_per_second;
+using gateway_test::no_manager;
+using gateway_test::not_found;
+using gateway_test::ok;
+using gateway_test::service_unavailable;
+using gateway_test::stream_close_timeout;
 
 // A listening socket on the loopback address with SO_REUSEADDR, as the gateway's is; port 0 takes a free one.
 // Returns the socket, or -1 when the port cannot be had.
@@ -150,77 +89,11 @@ bool SecondListenerIsRefused()
     return refused;
 }
 
-web_gateway::Settings SettingsFor(const std::string& reports)
+std::string MachineName()
 {
-    web_gateway::Settings settings{};
-    settings.reports = reports;
-    settings.port = web_gateway::any_free_port;
-    return settings;
-}
-
-bool Holds(std::string_view text, std::string_view part)
-{
-    return text.find(part) != std::string_view::npos;
-}
-
-// Asks for the services until the gateway has a report, or the time is up; the last answer. Giving up is a
-// failure that tells what the gateway answered meanwhile.
-httplib::Result ServicesOnceReported(int port)
-{
-    httplib::Client client{loopback, port};
-    const Clock::time_point deadline = Clock::now() + answer_timeout;
-    int unanswered = 0;
-    int withoutReport = 0;
-    while (true)
-    {
-        httplib::Result result = client.Get("/api/services");
-        if (result && result->status == ok)
-        {
-            return result;
-        }
-
-        unanswered += result ? 0 : 1;
-        withoutReport += result ? 1 : 0;
-        if (Clock::now() > deadline)
-        {
-            ADD_FAILURE() << "No report within " << answer_timeout.count() << " s: " << withoutReport
-                          << " answers without one, " << unanswered << " requests without an answer, the last: "
-                          << httplib::to_string(result.error());
-            return result;
-        }
-
-        std::this_thread::sleep_for(ask_again_after);
-    }
-}
-
-// Reads the stream of events until it holds until, or the time is up; what was read.
-std::string ReadStream(int port, std::string_view until)
-{
-    httplib::Client client{loopback, port};
-    const Clock::time_point deadline = Clock::now() + answer_timeout;
-    std::string text{};
-    (void)client.Get("/api/events", [&text, until, deadline](const char* data, std::size_t length)
-        {
-            text.append(data, length);
-            return !Holds(text, until) && Clock::now() < deadline;
-        });
-    return text;
-}
-
-// Opens a stream and closes it at once; the status it was answered with, or 0 without an answer.
-int StreamStatus(int port)
-{
-    httplib::Client client{loopback, port};
-    int status = 0;
-    (void)client.Get(
-        "/api/events",
-        [&status](const httplib::Response& response)
-        {
-            status = response.status;
-            return false;
-        },
-        [](const char*, std::size_t) { return false; });
-    return status;
+    char name[256]{};
+    ::gethostname(name, sizeof(name) - 1);
+    return std::string{name};
 }
 
 } // namespace
@@ -235,16 +108,19 @@ TEST(WebGatewayTest, ServicesJsonHoldsTheValuesOfTheStatusTable)
     EXPECT_TRUE(Holds(json, "\"state\":\"Running\"")) << json;
     EXPECT_TRUE(Holds(json, "\"alive\":true")) << json;
     EXPECT_TRUE(Holds(json, "\"pid\":100")) << json;
-    EXPECT_TRUE(Holds(json, "\"uptime\":\"01:30\"")) << json;
-    EXPECT_TRUE(Holds(json, "\"memory\":\"64.0 MB\"")) << json;
+    EXPECT_TRUE(Holds(json, "\"memoryBytes\":67108864")) << json;
     EXPECT_TRUE(Holds(json, "\"restarts\":0")) << json;
+    EXPECT_TRUE(Holds(json, "\"text\":{\"pid\":\"100\",\"uptime\":\"01:30\"")) << json;
+    EXPECT_TRUE(Holds(json, "\"memory\":\"64.0 MB\"")) << json;
 }
 
 TEST(WebGatewayTest, ServicesJsonHasNoCpuFigureBeforeASecondReport)
 {
     status_table::StatusTable table{};
     table.Update({Sample("steady", status_table::ServiceState::Running, 100)});
-    EXPECT_TRUE(Holds(web_gateway::ServicesJson(table, "host"), "\"cpuPercent\":null"));
+    const std::string json = web_gateway::ServicesJson(table, "host");
+    EXPECT_TRUE(Holds(json, "\"cpuPercent\":null")) << json;
+    EXPECT_TRUE(Holds(json, "\"cpu\":null")) << json;
 }
 
 TEST(WebGatewayTest, ServicesJsonHoldsTheCpuFigureOfTwoReports)
@@ -258,6 +134,7 @@ TEST(WebGatewayTest, ServicesJsonHoldsTheCpuFigureOfTwoReports)
     table.Update({sample});
     const std::string json = web_gateway::ServicesJson(table, "host");
     EXPECT_TRUE(Holds(json, "\"cpuPercent\":50.0")) << json;
+    EXPECT_TRUE(Holds(json, "\"cpu\":\"50.0\"")) << json;
 }
 
 TEST(WebGatewayTest, ServicesJsonOfStoppedServiceHasNoValues)
@@ -267,8 +144,8 @@ TEST(WebGatewayTest, ServicesJsonOfStoppedServiceHasNoValues)
     const std::string json = web_gateway::ServicesJson(table, "host");
     EXPECT_TRUE(Holds(json, "\"alive\":false")) << json;
     EXPECT_TRUE(Holds(json, "\"pid\":null")) << json;
-    EXPECT_TRUE(Holds(json, "\"uptime\":null")) << json;
-    EXPECT_TRUE(Holds(json, "\"memory\":null")) << json;
+    EXPECT_TRUE(Holds(json, "\"memoryBytes\":null")) << json;
+    EXPECT_TRUE(Holds(json, "\"text\":{\"pid\":null,\"uptime\":null,\"cpu\":null,\"memory\":null")) << json;
     EXPECT_TRUE(Holds(json, "\"heartbeat\":null")) << json;
 }
 
@@ -281,16 +158,6 @@ TEST(WebGatewayTest, ServicesJsonTellsMissedHeartbeats)
     const std::string json = web_gateway::ServicesJson(table, "host");
     EXPECT_TRUE(Holds(json, "\"heartbeat\":\"7 missed\"")) << json;
     EXPECT_TRUE(Holds(json, "\"missedBeats\":7")) << json;
-}
-
-TEST(WebGatewayTest, ServicesJsonTellsTheAgeOfTheLastHeartbeat)
-{
-    status_table::StatusTable table{};
-    status_table::ServiceSample sample = Sample("beating", status_table::ServiceState::Running, 100);
-    sample.lastSeenNs = sample.snapshotNs - nanoseconds_per_second / 2;
-    table.Update({sample});
-    const std::string json = web_gateway::ServicesJson(table, "host");
-    EXPECT_TRUE(Holds(json, "\"heartbeat\":\"0.5s ago\"")) << json;
 }
 
 TEST(WebGatewayTest, ServicesJsonReadsBackWithANameThatNeedsEscaping)
@@ -317,39 +184,98 @@ TEST(WebGatewayTest, ServicesJsonWithoutServicesHasAnEmptyList)
     EXPECT_EQ(web_gateway::ServicesJson(table, "host"), "{\"machine\":\"host\",\"services\":[]}");
 }
 
-TEST(WebGatewayTest, IsOwnHostAcceptsThisMachinesNamesWithThePort)
+TEST(WebGatewayTest, HostNamesOfLoopbackAreThisMachinesOwn)
 {
-    EXPECT_TRUE(web_gateway::IsOwnHost("localhost:6672", "127.0.0.1", 6672));
-    EXPECT_TRUE(web_gateway::IsOwnHost("LocalHost:6672", "127.0.0.1", 6672));
-    EXPECT_TRUE(web_gateway::IsOwnHost("127.0.0.1:6672", "127.0.0.1", 6672));
-    EXPECT_TRUE(web_gateway::IsOwnHost("[::1]:6672", "::1", 6672));
+    const std::vector<std::string> names = web_gateway::HostNames("127.0.0.1", {});
+    EXPECT_EQ(names, (std::vector<std::string>{"localhost", "127.0.0.1", "[::1]"}));
 }
 
-TEST(WebGatewayTest, IsOwnHostAcceptsTheListenAddress)
+TEST(WebGatewayTest, HostNamesHoldTheListenAddressAndTheExtraNames)
 {
-    EXPECT_TRUE(web_gateway::IsOwnHost("192.168.1.20:6672", "192.168.1.20", 6672));
-    EXPECT_TRUE(web_gateway::IsOwnHost("[fe80::1]:6672", "fe80::1", 6672));
+    const std::vector<std::string> names = web_gateway::HostNames("192.168.1.20", {"box.example", "fe80::1"});
+    EXPECT_EQ(names, (std::vector<std::string>{"localhost", "127.0.0.1", "[::1]", "192.168.1.20", "box.example",
+                                               "[fe80::1]"}));
+}
+
+TEST(WebGatewayTest, HostNamesOnEveryAddressHoldTheMachinesName)
+{
+    const std::vector<std::string> names = web_gateway::HostNames("0.0.0.0", {});
+    EXPECT_NE(std::find(names.begin(), names.end(), MachineName()), names.end());
+}
+
+TEST(WebGatewayTest, IsOwnHostAcceptsAKnownNameWithThePort)
+{
+    const std::vector<std::string> names = web_gateway::HostNames("192.168.1.20", {});
+    EXPECT_TRUE(web_gateway::IsOwnHost("localhost:6672", names, 6672));
+    EXPECT_TRUE(web_gateway::IsOwnHost("LocalHost:6672", names, 6672));
+    EXPECT_TRUE(web_gateway::IsOwnHost("127.0.0.1:6672", names, 6672));
+    EXPECT_TRUE(web_gateway::IsOwnHost("[::1]:6672", names, 6672));
+    EXPECT_TRUE(web_gateway::IsOwnHost("192.168.1.20:6672", names, 6672));
 }
 
 TEST(WebGatewayTest, IsOwnHostRefusesAnotherName)
 {
-    EXPECT_FALSE(web_gateway::IsOwnHost("evil.example:6672", "127.0.0.1", 6672));
-    EXPECT_FALSE(web_gateway::IsOwnHost("192.168.1.20:6672", "127.0.0.1", 6672));
-    EXPECT_FALSE(web_gateway::IsOwnHost("localhost.evil.example:6672", "127.0.0.1", 6672));
-    EXPECT_FALSE(web_gateway::IsOwnHost("", "127.0.0.1", 6672));
-    EXPECT_FALSE(web_gateway::IsOwnHost(":6672", "127.0.0.1", 6672));
+    const std::vector<std::string> names = web_gateway::HostNames("127.0.0.1", {});
+    EXPECT_FALSE(web_gateway::IsOwnHost("evil.example:6672", names, 6672));
+    EXPECT_FALSE(web_gateway::IsOwnHost("192.168.1.20:6672", names, 6672));
+    EXPECT_FALSE(web_gateway::IsOwnHost("localhost.evil.example:6672", names, 6672));
+    EXPECT_FALSE(web_gateway::IsOwnHost("", names, 6672));
+    EXPECT_FALSE(web_gateway::IsOwnHost(":6672", names, 6672));
 }
 
 TEST(WebGatewayTest, IsOwnHostRefusesAnotherPort)
 {
-    EXPECT_FALSE(web_gateway::IsOwnHost("localhost:6673", "127.0.0.1", 6672));
-    EXPECT_FALSE(web_gateway::IsOwnHost("localhost", "127.0.0.1", 6672));
+    const std::vector<std::string> names = web_gateway::HostNames("127.0.0.1", {});
+    EXPECT_FALSE(web_gateway::IsOwnHost("localhost:6673", names, 6672));
+    EXPECT_FALSE(web_gateway::IsOwnHost("localhost", names, 6672));
 }
 
 TEST(WebGatewayTest, IsOwnHostWithoutAPortIsPort80)
 {
-    EXPECT_TRUE(web_gateway::IsOwnHost("localhost", "127.0.0.1", 80));
-    EXPECT_TRUE(web_gateway::IsOwnHost("localhost:80", "127.0.0.1", 80));
+    const std::vector<std::string> names = web_gateway::HostNames("127.0.0.1", {});
+    EXPECT_TRUE(web_gateway::IsOwnHost("localhost", names, 80));
+    EXPECT_TRUE(web_gateway::IsOwnHost("localhost:80", names, 80));
+}
+
+TEST(WebGatewayTest, ReadUserDecodesThePercentEncoding)
+{
+    std::string user{};
+    EXPECT_EQ(web_gateway::ReadUser(encoded_user, user), web_gateway::UserCode::Ok);
+    EXPECT_EQ(user, decoded_user);
+}
+
+TEST(WebGatewayTest, ReadUserDropsBlanksAround)
+{
+    std::string user{};
+    EXPECT_EQ(web_gateway::ReadUser("%20Ali%20", user), web_gateway::UserCode::Ok);
+    EXPECT_EQ(user, "Ali");
+}
+
+TEST(WebGatewayTest, ReadUserWithoutANameIsMissing)
+{
+    std::string user{"kept"};
+    EXPECT_EQ(web_gateway::ReadUser("", user), web_gateway::UserCode::Missing);
+    EXPECT_EQ(web_gateway::ReadUser("%20%20", user), web_gateway::UserCode::Missing);
+    EXPECT_EQ(user, "kept");
+}
+
+TEST(WebGatewayTest, ReadUserRefusesBadEncodingAndControlCharacters)
+{
+    std::string user{};
+    EXPECT_EQ(web_gateway::ReadUser("Ali%2", user), web_gateway::UserCode::Malformed);
+    EXPECT_EQ(web_gateway::ReadUser("Ali%zz", user), web_gateway::UserCode::Malformed);
+    EXPECT_EQ(web_gateway::ReadUser("%FF", user), web_gateway::UserCode::Malformed);
+    EXPECT_EQ(web_gateway::ReadUser("%C0%AF", user), web_gateway::UserCode::Malformed);
+    EXPECT_EQ(web_gateway::ReadUser("A%0Ali", user), web_gateway::UserCode::Malformed);
+    EXPECT_EQ(web_gateway::ReadUser("A%C2%85li", user), web_gateway::UserCode::Malformed);
+}
+
+TEST(WebGatewayTest, ReadUserRefusesANameTooLong)
+{
+    std::string user{};
+    const std::string longest(web_gateway::max_user_bytes, 'a');
+    EXPECT_EQ(web_gateway::ReadUser(longest, user), web_gateway::UserCode::Ok);
+    EXPECT_EQ(web_gateway::ReadUser(longest + "a", user), web_gateway::UserCode::TooLong);
 }
 
 TEST(WebGatewayTest, PortIsZeroBeforeStart)
@@ -392,13 +318,19 @@ TEST(WebGatewayTest, ServesThePageAndItsFiles)
     ASSERT_TRUE(page);
     EXPECT_EQ(page->status, ok);
     EXPECT_EQ(page->get_header_value("Content-Type"), "text/html; charset=utf-8");
-    EXPECT_TRUE(Holds(page->body, "<script src=\"goz.js\"></script>"));
+    EXPECT_TRUE(Holds(page->body, "<script src=\"app.js\"></script>"));
 
-    const httplib::Result script = client.Get("/goz.js");
-    ASSERT_TRUE(script);
-    EXPECT_EQ(script->status, ok);
-    EXPECT_EQ(script->get_header_value("Content-Type"), "text/javascript; charset=utf-8");
-    EXPECT_TRUE(Holds(script->body, "new EventSource('api/events')"));
+    for (const std::string& script : {"/app.js", "/services.js", "/activity.js"})
+    {
+        const httplib::Result file = client.Get(script);
+        ASSERT_TRUE(file) << script;
+        EXPECT_EQ(file->status, ok) << script;
+        EXPECT_EQ(file->get_header_value("Content-Type"), "text/javascript; charset=utf-8") << script;
+    }
+
+    const httplib::Result app = client.Get("/app.js");
+    ASSERT_TRUE(app);
+    EXPECT_TRUE(Holds(app->body, "new EventSource('api/events')"));
 
     const httplib::Result style = client.Get("/goz.css");
     ASSERT_TRUE(style);
@@ -413,7 +345,7 @@ TEST(WebGatewayTest, UnknownPathIsNotFound)
     httplib::Client client{loopback, gateway.Port()};
     const httplib::Result result = client.Get("/etc/passwd");
     ASSERT_TRUE(result);
-    EXPECT_EQ(result->status, 404);
+    EXPECT_EQ(result->status, not_found);
 }
 
 TEST(WebGatewayTest, EveryAnswerForbidsFramingAndOtherSources)
@@ -503,8 +435,7 @@ TEST(WebGatewayTest, StreamSaysHowLongTheManagerHasBeenQuiet)
     int port = 0;
     {
         const FakeManager manager{{Record("steady", tepegoz::RuntimeState::Running, 100)}};
-        web_gateway::Settings settings = SettingsFor(manager.endpoint);
-        gateway = web_gateway::WebGateway{settings};
+        gateway = web_gateway::WebGateway{SettingsFor(manager.endpoint)};
         ASSERT_EQ(gateway.Start(), web_gateway::StartCode::Ok);
         port = gateway.Port();
         ASSERT_TRUE(ServicesOnceReported(port));
@@ -549,20 +480,23 @@ TEST(WebGatewayTest, StreamBeyondTheLimitIsRefusedUntilOneCloses)
     {
         std::this_thread::sleep_for(ask_again_after);
     }
-    EXPECT_EQ(open, web_gateway::max_streams);
-    EXPECT_EQ(StreamStatus(port), service_unavailable);
+    const int openAtOnce = open;
+    const int beyondLimit = StreamStatus(port);
 
     // An ordinary request is still answered while every stream is open.
     httplib::Client client{loopback, port};
     const httplib::Result page = client.Get("/");
-    ASSERT_TRUE(page);
-    EXPECT_EQ(page->status, ok);
+    const int pageStatus = page ? page->status : 0;
 
+    // Before any check: a check that ends the test would leave the readers running, which aborts the program.
     hold = false;
     for (std::thread& reader : readers)
     {
         reader.join();
     }
+    EXPECT_EQ(openAtOnce, web_gateway::max_streams);
+    EXPECT_EQ(beyondLimit, service_unavailable);
+    EXPECT_EQ(pageStatus, ok) << httplib::to_string(page.error());
 
     const Clock::time_point closed = Clock::now() + stream_close_timeout;
     int status = StreamStatus(port);
@@ -609,4 +543,126 @@ TEST(WebGatewayTest, StopBeforeStartDoesNothing)
     web_gateway::WebGateway gateway{SettingsFor(no_manager)};
     gateway.Stop();
     EXPECT_EQ(gateway.Start(), web_gateway::StartCode::Ok);
+}
+
+TEST(WebGatewayTest, RequestThatChangesSomethingWithoutANameIsRefused)
+{
+    CommandFixture fixture{BrokerAnswer::Accept};
+    ASSERT_TRUE(fixture.Started());
+    const httplib::Result result = fixture.Post("/api/services/steady/start", httplib::Headers{});
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->status, bad_request);
+    EXPECT_TRUE(Holds(result->body, "Give your name")) << result->body;
+    EXPECT_TRUE(fixture.broker.Received().empty());
+}
+
+TEST(WebGatewayTest, RequestFromAnotherSiteIsRefused)
+{
+    CommandFixture fixture{BrokerAnswer::Accept};
+    ASSERT_TRUE(fixture.Started());
+    httplib::Headers headers = WithUser();
+    headers.emplace("Origin", "http://evil.example");
+    const httplib::Result result = fixture.Post("/api/services/steady/start", headers);
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->status, forbidden);
+    EXPECT_TRUE(fixture.broker.Received().empty());
+}
+
+TEST(WebGatewayTest, RequestFromThePagesOwnOriginIsAnswered)
+{
+    CommandFixture fixture{BrokerAnswer::Accept};
+    ASSERT_TRUE(fixture.Started());
+    httplib::Headers headers = WithUser();
+    headers.emplace("Origin", "http://localhost:" + std::to_string(fixture.gateway.Port()));
+    const httplib::Result result = fixture.Post("/api/services/steady/stop", headers);
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->status, ok) << result->body;
+}
+
+TEST(WebGatewayTest, CommandGoesToTheManagerAsGuiAndIsRecordedWithTheName)
+{
+    CommandFixture fixture{BrokerAnswer::Accept};
+    ASSERT_TRUE(fixture.Started());
+    const httplib::Result result = fixture.Post("/api/services/steady/restart");
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->status, ok) << result->body;
+    EXPECT_TRUE(Holds(result->body, "\"outcome\":\"accepted\"")) << result->body;
+
+    const int restart = static_cast<int>(tepegoz::CommandCode::RestartService);
+    EXPECT_EQ(fixture.broker.Received(), (std::vector<std::string>{"GUI " + std::to_string(restart) + " steady"}));
+
+    httplib::Client client{loopback, fixture.gateway.Port()};
+    const httplib::Result actions = client.Get("/api/actions");
+    ASSERT_TRUE(actions);
+    EXPECT_TRUE(Holds(actions->body, std::string{"\"user\":\""} + decoded_user + "\"")) << actions->body;
+    EXPECT_TRUE(Holds(actions->body, "\"address\":\"127.0.0.1\"")) << actions->body;
+    EXPECT_TRUE(Holds(actions->body, "\"what\":\"restart steady\"")) << actions->body;
+    EXPECT_TRUE(Holds(actions->body, "\"outcome\":\"accepted by the manager\"")) << actions->body;
+}
+
+TEST(WebGatewayTest, RefusedCommandSaysSo)
+{
+    CommandFixture fixture{BrokerAnswer::Refuse};
+    ASSERT_TRUE(fixture.Started());
+    const httplib::Result result = fixture.Post("/api/services/idle/start");
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->status, ok);
+    EXPECT_TRUE(Holds(result->body, "\"outcome\":\"refused\"")) << result->body;
+}
+
+TEST(WebGatewayTest, CommandWithoutAnAnswerSaysSo)
+{
+    CommandFixture fixture{BrokerAnswer::Silent};
+    ASSERT_TRUE(fixture.Started());
+    const httplib::Result result = fixture.Post("/api/services/steady/stop");
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->status, gateway_timeout);
+    EXPECT_TRUE(Holds(result->body, "\"outcome\":\"noAnswer\"")) << result->body;
+    EXPECT_EQ(fixture.broker.Received().size(), 1U);
+}
+
+TEST(WebGatewayTest, CommandWithoutABrokerIsNotSent)
+{
+    const FakeManager manager{{Record("steady", tepegoz::RuntimeState::Running, 100)}};
+    web_gateway::WebGateway gateway{SettingsFor(manager.endpoint, no_manager)};
+    ASSERT_EQ(gateway.Start(), web_gateway::StartCode::Ok);
+    ASSERT_TRUE(ServicesOnceReported(gateway.Port()));
+    httplib::Client client{loopback, gateway.Port()};
+    const httplib::Result result = client.Post("/api/services/steady/start", WithUser());
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->status, service_unavailable);
+    EXPECT_TRUE(Holds(result->body, "\"outcome\":\"notSent\"")) << result->body;
+}
+
+TEST(WebGatewayTest, CommandForAServiceNotReportedIsNotSent)
+{
+    CommandFixture fixture{BrokerAnswer::Accept};
+    ASSERT_TRUE(fixture.Started());
+    for (const std::string& name : {"nosuch", "all"})
+    {
+        const httplib::Result result = fixture.Post("/api/services/" + name + "/start");
+        ASSERT_TRUE(result) << name;
+        EXPECT_EQ(result->status, not_found) << name;
+    }
+    EXPECT_TRUE(fixture.broker.Received().empty());
+}
+
+TEST(WebGatewayTest, UnknownCommandIsNotFound)
+{
+    CommandFixture fixture{BrokerAnswer::Accept};
+    ASSERT_TRUE(fixture.Started());
+    const httplib::Result result = fixture.Post("/api/services/steady/disable");
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->status, not_found);
+    EXPECT_TRUE(fixture.broker.Received().empty());
+}
+
+TEST(WebGatewayTest, StreamSendsTheActions)
+{
+    CommandFixture fixture{BrokerAnswer::Accept};
+    ASSERT_TRUE(fixture.Started());
+    ASSERT_TRUE(fixture.Post("/api/services/steady/stop"));
+    const std::string text = ReadStream(fixture.gateway.Port(), "\"what\":\"stop steady\"");
+    EXPECT_TRUE(Holds(text, "event: actions\ndata: [{\"sequence\":1,")) << text;
+    EXPECT_TRUE(Holds(text, "\"what\":\"stop steady\"")) << text;
 }

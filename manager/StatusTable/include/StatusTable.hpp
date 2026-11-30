@@ -64,6 +64,20 @@ struct ServiceSample
     bool restartToApply = false;
 };
 
+// The cells of a service's row whose text is worked out, as the table and the web page show them. A cell without a
+// value is std::nullopt; the table draws no_value there.
+struct RowCells
+{
+    std::optional<std::string> pid;
+    std::optional<std::string> uptime;
+    std::optional<std::string> cpuPercent;
+    std::optional<std::string> memory;
+    std::optional<std::string> gpuPercent;
+    std::optional<std::string> vram;
+    // "0.5s ago", or "7 missed" while heartbeats are missed.
+    std::optional<std::string> heartbeat;
+};
+
 // How a table is drawn.
 struct TableOptions
 {
@@ -125,6 +139,13 @@ public:
      * @return The figure, or std::nullopt before two reports of the same process.
      */
     std::optional<double> CpuPercent(std::string_view name) const;
+
+    /**
+     * @brief Work out the texts of a service's cells, as Render draws them.
+     * @param sample The service, from the newest report. Its CPU figure is the one this table holds for its name.
+     * @return The cells. Without a live process every cell but the heartbeat of a running process is empty.
+     */
+    RowCells Cells(const ServiceSample& sample) const;
 
     /**
      * @brief Return the services of the newest report.

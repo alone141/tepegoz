@@ -1,38 +1,45 @@
-# Göz in the browser: what the trial left open
+# Göz in the browser: a request that gets no answer in WSL
 
-The trial of 2026-11-30 is described in [GOZ_WEB_DESIGN.md](../GOZ_WEB_DESIGN.md), "What the trial showed". Its
-code is in the tree: `manager/WebGateway/` and `manager/third_party/cpp-httplib/`. This folder keeps one
-program for the one question the trial could not answer on this machine.
+The trial of 2026-11-30 and step 1 are described in [GOZ_WEB_DESIGN.md](../GOZ_WEB_DESIGN.md). Their code is in
+the tree: `manager/WebGateway/` and `manager/third_party/cpp-httplib/`. This folder keeps the two programs that
+were used to find where the fault below lies.
 
-## A request that gets no answer
+## What was seen
 
-**What was seen,** in WSL1 (Ubuntu 20.04 on the Windows kernel, which stands in for Linux sockets with its own):
-now and then a request to a cpp-httplib server gets no answer. The server finds nothing to read on the new
-connection for the 5 s it waits and closes it, and the client reports "Failed to read connection" after 5.0 s.
+In WSL1 (Ubuntu 20.04 on the Windows kernel, which stands in for Linux sockets with its own), now and then a
+request to the gateway gets no answer. The server finds nothing to read on the new connection for the 5 s it
+waits, and closes it; the client reports "Failed to read connection" after 5.0 s. The gateway's tests then fail
+now and then, always this way.
 
 | Where | How often |
 |---|---|
-| The library alone, with `stall_probe.cpp`: a new server and one request each round | 2 of 4,000 rounds |
-| The gateway's 28 tests, run 80 times over | 2 runs had one such request |
-| Two of those tests run 300 times, then four others 300 times | 1 run and 3 runs had one |
+| cpp-httplib alone, with `stall_probe.cpp`: a new server and one request each round | 2 of 4,000 rounds |
+| The trial's 28 tests, run 80 times over | 2 runs had one such request |
 | All 625 tests of the tree at once, with `ctest -j8` | 1 request, so 1 test failed |
+| Step 1's 44 tests, run 30 times, then 60 times | 4 failed in the first run, 11 in the second |
+| **Plain sockets in Python, with `poll_check.py`:** a request sent, then accepted and polled in 10 ms steps | 2 of 3,000 never seen within 6 s; 6 of 3,000 when another connection on the listener had just closed |
 
-**What is known:** the gateway's code and ZeroMQ are not the cause, since the library alone shows it.
+## Where the fault lies
 
-**What is not known:** whether WSL1 or the library is. Everything here ran in WSL1; nothing ran on a real Linux
-kernel. A further probe with plain sockets was built, but the file could not be read or run afterwards on this
-machine, so it gave no answer.
+**In WSL1, not in the library or the gateway.** The last row involves no HTTP library, no C++ and no
+gateway: Python's own sockets lose the request the same way. On those rounds `poll` never reports the data that
+was sent, for 6 s. That is WSL1's socket layer, or Windows software that handles its sockets underneath. The
+security software is a candidate: it also stopped a C++ build of the same check twice, replacing the program with
+a file of 528 bytes.
 
-**How to find out,** on a machine with a real Linux kernel and GCC 10, from the repository's folder:
+**What is still not done:** a run on a real Linux kernel, to see the count fall to 0 there. Both programs here
+are for that.
+
+## How to check on a real kernel
+
+From the repository's folder, on a machine with a real Linux kernel:
 
 ```text
+python3 docs/goz-web-trial/poll_check.py 3000
 g++-10 -std=c++20 -O2 -isystem manager/third_party/cpp-httplib docs/goz-web-trial/stall_probe.cpp -pthread -o stall_probe
 ./stall_probe 20000
 ```
 
-It takes about two minutes and ends with a line such as `20000 rounds: 0 without an answer, 0 slower than 1 s`.
-
-- **0 without an answer:** WSL1 was the cause, and the gateway's tests will be steady on the targets. In WSL1 one
-  of them will keep failing now and then, each time with "Failed to read connection" after 5 s.
-- **Any other number:** the library has the fault on Linux too. Step 1 should not build on it before that is
-  understood; CivetWeb is the second choice in the design note.
+Each takes a few minutes. Both should end with no request left unseen: `0 never seen within 6 s` and
+`0 without an answer`. Then the gateway's tests are steady on the targets. In WSL1 one of them will keep failing
+now and then, each time with "Failed to read connection" after 5 s.
