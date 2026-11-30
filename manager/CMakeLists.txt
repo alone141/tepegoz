@@ -98,6 +98,8 @@ add_subdirectory(StatusTable)
 add_subdirectory(CommandWatch)
 add_subdirectory(StatusClient)
 add_subdirectory(RegistryClient)
+add_subdirectory(JournalClient)
+add_subdirectory(BrokerStatus)
 add_subdirectory(WebGateway)
 add_subdirectory(TepegozApp)
 

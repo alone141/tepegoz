@@ -359,6 +359,9 @@ Sizes I expect: 2,000 to 3,000 lines of C++ for the gateway with tests of about 
   `manager/third_party/cpp-httplib/` and recorded in `third_party/README.md`, the module is `manager/WebGateway/`,
   and `web` has joined the other commands in `HelperFunctions.cpp`.
 - **Step 1 starts from** [Left for step 1](#left-for-step-1) in the trial's section.
+- **Two of the clients the gateway needs are built** (2026-11-30), with tests, but not used by it yet:
+  - `manager/JournalClient`, the journal server's requests on 6670 and the parsing of their answers;
+  - `manager/BrokerStatus`, the broker's status and events on 6669, with message rates and the last 500 events.
 - **Check the library facts again** before taking a newer version. They are from 2026-11-27, and the library
   changes fast.
 - **The stand-in for tests:** `StatusClientTest.cpp` has a `FakeManager` to start from. `gui/mock_publisher.py`
