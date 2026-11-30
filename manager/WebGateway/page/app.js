@@ -197,8 +197,26 @@
     // Without a report for this long the page says so, as tepegoz status does.
     var staleAfterMs = 5000;
 
-    window.Goz.on('report', function () {
+    // While no service runs, the eye in the header sleeps, and wakes as soon as one starts. The closed eye is
+    // goz-asleep.svg, beside Göz's mark.
+    var mark = document.querySelector('.mark');
+    var asleep = false;
+
+    function showSleep(report) {
+        var sleeping = !report.services.some(function (service) {
+            return service.alive;
+        });
+        if (sleeping === asleep) {
+            return;
+        }
+        asleep = sleeping;
+        mark.src = sleeping ? 'goz-asleep.svg' : 'goz.svg';
+        mark.title = sleeping ? 'No service runs, so Tepegöz sleeps.' : '';
+    }
+
+    window.Goz.on('report', function (report) {
         showNotice('');
+        showSleep(report);
     });
 
     window.Goz.on('quiet', function (data) {

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Göz, asleep</title>
+  <rect width="64" height="64" rx="14" fill="#242424"/>
+  <path d="M9 28 Q32 46 55 28" fill="none" stroke="#dddddd" stroke-width="5" stroke-linecap="round"/>
+  <g stroke="#dddddd" stroke-width="3.5" stroke-linecap="round">
+    <path d="M17 35 L13 43"/>
+    <path d="M26 39 L24 48"/>
+    <path d="M38 39 L40 48"/>
+    <path d="M47 35 L51 43"/>
+  </g>
+</svg>

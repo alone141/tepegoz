@@ -35,6 +35,8 @@ public:
 
     static bool ValidateConfig(std::string config); // true when no problem was found
     static void PrintDependencyGraph(std::string config);
+    // The hidden "eye" command, which --help does not list: the eye of the start log, and the tale's words for it.
+    static void PrintEye();
 
     /**
      * @brief Return the Tepegoz: Web section the manager started with.

@@ -298,6 +298,12 @@ Done on 2026-11-30, at your word ("Yes, do it"): the first part of step 6.
 
 **Left of step 6:** closing the manager's ports to the network, decision 10.
 
+**The machine's full name** (2026-11-30): you found the page opened only as `127.0.0.1`. From this machine it
+opened under every name but its full DNS name, `BLG2A-BB08184.tbtk.gov.tr`, which got an empty 403. On every
+address the gateway now also accepts the names DNS gives the machine's own addresses (reverse lookups, waited for
+at most 3 s at start). Only the network's DNS decides those, so the protection against DNS rebinding holds. A
+refused request now says why, lists the accepted names, and says how to add one (`Web: Hosts`).
+
 ## What Göz does today, and where each part would go
 
 "The gateway" is the `tepegoz web` process.

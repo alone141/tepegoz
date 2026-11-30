@@ -38,6 +38,22 @@ void Refuse(httplib::Response& response, int status, std::string_view text)
     response.set_content(std::string{text} + "\n", std::string{text_type});
 }
 
+// Why a request under another name is refused, the names it may use, and how to add one.
+std::string NotServedText(std::string_view host, const std::vector<std::string>& names)
+{
+    constexpr std::size_t shown_host_bytes = 100;
+    std::string text = "This page does not answer to the name \"" + std::string{host.substr(0, shown_host_bytes)} +
+                       "\". It answers only to this machine's own names, so that another web site cannot reach it "
+                       "under a name of its own (DNS rebinding):\n";
+    for (const std::string& name : names)
+    {
+        text += "  " + name + "\n";
+    }
+    text += "To reach it by another name, add the name to Hosts under Tepegoz: Web in the manager's configuration "
+            "and restart the manager, or give tepegoz web --host NAME.";
+    return text;
+}
+
 std::string_view UserProblem(UserCode code)
 {
     switch (code)
@@ -252,9 +268,10 @@ private:
     // Refuses, and answers, a request under another name, from another site, or without the name of who sends it.
     bool Admitted(const httplib::Request& request, httplib::Response& response) const
     {
-        if (!IsOwnHost(request.get_header_value("Host"), settings.hostNames, port))
+        const std::string host = request.get_header_value("Host");
+        if (!IsOwnHost(host, settings.hostNames, port))
         {
-            Refuse(response, forbidden, "This name is not served here.");
+            Refuse(response, forbidden, NotServedText(host, settings.hostNames));
             return false;
         }
 

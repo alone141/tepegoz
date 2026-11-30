@@ -314,7 +314,7 @@ Services:
 | `Enabled` | `true`, `false` | `true` | `false`: the manager runs no web page. |
 | `Listen` | an address of the machine | `0.0.0.0` | Where the page is served: `0.0.0.0` on every address, `127.0.0.1` on this machine only. |
 | `Port` | 1 to 65535 | `6672` | The page's port. |
-| `Hosts` | a list of names | none | More names browsers reach the machine by, such as its full DNS name. Its own name and addresses are always accepted; a request that names another host is refused, against DNS rebinding. |
+| `Hosts` | a list of names | none | More names browsers reach the machine by, such as an alias it has in DNS. Its own name, its addresses and the names DNS gives those addresses, such as its full name, are always accepted. A request that names another host is refused, against DNS rebinding, with a page that lists the accepted names. |
 | `Records` | a folder, or `""` | `/var/lib/tepegoz/records` | Where recordings of logs go, a folder for each. The manager makes it and gives it to the page's account. `""` turns recording off. |
 
 ### `Services`

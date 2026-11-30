@@ -16,19 +16,24 @@
 #include <arpa/inet.h>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <ifaddrs.h>
 #include <iostream>
 #include <memory>
+#include <mutex>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <optional>
 #include <pthread.h>
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
+#include <thread>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -46,6 +51,9 @@ constexpr unsigned char first_c1_control = 0x80;
 constexpr unsigned char last_c1_control = 0x9f;
 constexpr unsigned char c1_lead_byte = 0xc2;
 constexpr unsigned char delete_character = 0x7f;
+// 127.0.0.0/8.
+constexpr std::uint32_t loopback_network = 127;
+constexpr std::chrono::milliseconds reverse_lookup_wait{3000};
 
 std::string MachineName()
 {
@@ -115,7 +123,21 @@ void AddName(std::vector<std::string>& names, std::string_view name)
     }
 }
 
-void AddInterfaceAddresses(std::vector<std::string>& names)
+// Whether other machines can reach the address, so that DNS may have a name for it: not loopback, not link-local.
+bool IsReachable(const sockaddr* address)
+{
+    if (address->sa_family == AF_INET)
+    {
+        const std::uint32_t ip = ntohl(reinterpret_cast<const sockaddr_in*>(address)->sin_addr.s_addr);
+        return (ip >> 24) != loopback_network;
+    }
+
+    const in6_addr& ip = reinterpret_cast<const sockaddr_in6*>(address)->sin6_addr;
+    return !IN6_IS_ADDR_LOOPBACK(&ip) && !IN6_IS_ADDR_LINKLOCAL(&ip);
+}
+
+// Adds each interface's address to names, and keeps in reachable the ones other machines can reach.
+void AddInterfaceAddresses(std::vector<std::string>& names, std::vector<sockaddr_storage>& reachable)
 {
     ifaddrs* list = nullptr;
     if (::getifaddrs(&list) != 0)
@@ -133,21 +155,72 @@ void AddInterfaceAddresses(std::vector<std::string>& names)
         char text[INET6_ADDRSTRLEN]{};
         const int family = entry->ifa_addr->sa_family;
         const void* address = nullptr;
+        std::size_t size = 0;
         if (family == AF_INET)
         {
             address = &reinterpret_cast<const sockaddr_in*>(entry->ifa_addr)->sin_addr;
+            size = sizeof(sockaddr_in);
         }
         else if (family == AF_INET6)
         {
             address = &reinterpret_cast<const sockaddr_in6*>(entry->ifa_addr)->sin6_addr;
+            size = sizeof(sockaddr_in6);
         }
 
         if (address != nullptr && ::inet_ntop(family, address, text, sizeof(text)) != nullptr)
         {
             AddName(names, text);
+            if (IsReachable(entry->ifa_addr))
+            {
+                sockaddr_storage kept{};
+                std::memcpy(&kept, entry->ifa_addr, size);
+                reachable.push_back(kept);
+            }
         }
     }
     ::freeifaddrs(list);
+}
+
+// The names the network's DNS gives these addresses (reverse lookups), such as the machine's full name, which a
+// browser on another machine may use. Safe to accept: only the network's DNS decides them, where a forward lookup of
+// the name a request brings would let a hostile site point its own name here. The lookups run on a thread of their
+// own and are waited for at most reverse_lookup_wait, so a DNS server that does not answer cannot hold the page
+// back; a name found later is not used.
+std::vector<std::string> ReverseNames(std::vector<sockaddr_storage> addresses)
+{
+    struct Lookups
+    {
+        std::mutex mutex;
+        std::condition_variable finished;
+        std::vector<std::string> names;
+        bool done = false;
+    };
+
+    const std::shared_ptr<Lookups> lookups = std::make_shared<Lookups>();
+    std::thread{[lookups, addresses = std::move(addresses)]
+        {
+            for (const sockaddr_storage& address : addresses)
+            {
+                char host[NI_MAXHOST]{};
+                const socklen_t size = address.ss_family == AF_INET ? sizeof(sockaddr_in) : sizeof(sockaddr_in6);
+                if (::getnameinfo(reinterpret_cast<const sockaddr*>(&address), size, host, sizeof(host), nullptr, 0,
+                                  NI_NAMEREQD) == 0)
+                {
+                    const std::lock_guard<std::mutex> lock{lookups->mutex};
+                    lookups->names.emplace_back(host);
+                }
+            }
+
+            {
+                const std::lock_guard<std::mutex> lock{lookups->mutex};
+                lookups->done = true;
+            }
+            lookups->finished.notify_all();
+        }}.detach();
+
+    std::unique_lock<std::mutex> lock{lookups->mutex};
+    lookups->finished.wait_for(lock, reverse_lookup_wait, [&lookups] { return lookups->done; });
+    return lookups->names;
 }
 
 int HexValue(char c)
@@ -347,7 +420,12 @@ std::vector<std::string> HostNames(std::string_view listenAddress, const std::ve
     if (IsWildcard(listenAddress))
     {
         AddName(names, MachineName());
-        AddInterfaceAddresses(names);
+        std::vector<sockaddr_storage> reachable{};
+        AddInterfaceAddresses(names, reachable);
+        for (const std::string& name : ReverseNames(std::move(reachable)))
+        {
+            AddName(names, name);
+        }
     }
     else
     {

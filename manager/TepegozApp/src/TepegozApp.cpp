@@ -44,7 +44,22 @@ void LogEye()
     }
 }
 
+// The tale's own words for the child who becomes Tepegöz: his body is human, and he has one eye on the top of his
+// head. From the eighth tale of the Book of Dede Korkut, as Turkish Wikisource transcribes the 16th-century
+// manuscript. Printed by the hidden "eye" command under the eye.
+constexpr std::string_view tale_words = "  \"gevdesi âdam depesinde bir gözi var\"";
+constexpr std::string_view tale_source = "      Kitâb-ı Dedem Korkut, Basat'ın Depegöz'ü öldürdüğü boy";
+
 } // namespace
+
+void TepegozApp::PrintEye()
+{
+    for (const std::string_view row : eye_rows)
+    {
+        std::cout << row << '\n';
+    }
+    std::cout << '\n' << tale_words << '\n' << tale_source << std::endl;
+}
 
 bool TepegozApp::StartUp(const std::string& configPath)
 {

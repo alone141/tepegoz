@@ -43,8 +43,9 @@ Tepegoz:
     Listen: 0.0.0.0
     # OPTIONAL: DEFAULT: 6672
     Port: 6672
-    # OPTIONAL: more names browsers reach this machine by, such as its full DNS name. Its own name and addresses
-    # are always accepted; a request that names another host is refused. DEFAULT: none
+    # OPTIONAL: more names browsers reach this machine by, such as an alias it has in DNS. Its own name, its
+    # addresses and the names DNS gives them (its full name) are always accepted; a request that names another
+    # host is refused, with a page that lists the names it may use. DEFAULT: none
     Hosts: []
     # OPTIONAL: the folder recordings of logs go into, given to the account the page runs as. "" turns recording
     # off. DEFAULT: /var/lib/tepegoz/records
@@ -456,6 +457,12 @@ int ParseInputFlags(const int& argc, char**& argv, std::string& configPath)
     {
         const bool wait = result.count("no-wait") == 0;
         return status_client::ExitCode(status_client::SendReload(LocalManager(), wait, status_client::default_command_timeout));
+    }
+    else if (cmd == "eye")
+    {
+        // Not in --help, on purpose: a small thing for whoever finds it.
+        TepegozApp::PrintEye();
+        return 0;
     }
     else if (!cmd.empty())
     {

@@ -89,9 +89,10 @@ std::string ServicesJson(const status_table::StatusTable& table, std::string_vie
 
 /**
  * @brief List the names a request may give in its Host header to reach this gateway.
- * @param listenAddress The address the gateway listens on. On 0.0.0.0 or :: the machine's name and the addresses
- *        of its interfaces are added.
- * @param extra More names, such as one the machine has in DNS.
+ * @param listenAddress The address the gateway listens on. On 0.0.0.0 or :: the machine's name, the addresses of
+ *        its interfaces, and the names DNS gives those addresses (such as the machine's full name, waited for at
+ *        most 3 s) are added.
+ * @param extra More names, such as an alias the machine has in DNS.
  * @return localhost, 127.0.0.1, [::1], @p listenAddress and the rest, each once. IPv6 addresses are in brackets.
  */
 std::vector<std::string> HostNames(std::string_view listenAddress, const std::vector<std::string>& extra);

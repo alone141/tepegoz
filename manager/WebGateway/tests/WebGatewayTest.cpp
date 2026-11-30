@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <httplib.h>
+#include <ifaddrs.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <string>
 #include <sys/socket.h>
@@ -203,6 +205,35 @@ TEST(WebGatewayTest, HostNamesOnEveryAddressHoldTheMachinesName)
     EXPECT_NE(std::find(names.begin(), names.end(), MachineName()), names.end());
 }
 
+// The full name a browser on another machine may use: what DNS gives the machine's own addresses. Where DNS has no
+// name for them, as on a machine off any network, there is nothing to find, and the test has nothing to check.
+TEST(WebGatewayTest, HostNamesOnEveryAddressHoldTheNamesDnsGivesItsAddresses)
+{
+    const std::vector<std::string> names = web_gateway::HostNames("0.0.0.0", {});
+    ifaddrs* list = nullptr;
+    ASSERT_EQ(::getifaddrs(&list), 0);
+    for (const ifaddrs* entry = list; entry != nullptr; entry = entry->ifa_next)
+    {
+        if (entry->ifa_addr == nullptr || entry->ifa_addr->sa_family != AF_INET)
+        {
+            continue;
+        }
+
+        // Loopback, 127.0.0.0/8, is left out, as the gateway leaves it out.
+        constexpr std::uint32_t loopback_network = 127;
+        const sockaddr_in* address = reinterpret_cast<const sockaddr_in*>(entry->ifa_addr);
+        char host[NI_MAXHOST]{};
+        if ((ntohl(address->sin_addr.s_addr) >> 24) == loopback_network ||
+            ::getnameinfo(entry->ifa_addr, sizeof(sockaddr_in), host, sizeof(host), nullptr, 0, NI_NAMEREQD) != 0)
+        {
+            continue;
+        }
+
+        EXPECT_TRUE(web_gateway::IsOwnHost(std::string{host} + ":6672", names, 6672)) << host;
+    }
+    ::freeifaddrs(list);
+}
+
 TEST(WebGatewayTest, IsOwnHostAcceptsAKnownNameWithThePort)
 {
     const std::vector<std::string> names = web_gateway::HostNames("192.168.1.20", {});
@@ -354,6 +385,15 @@ TEST(WebGatewayTest, ServesGozMarkFromTheGui)
     ASSERT_TRUE(page);
     EXPECT_TRUE(Holds(page->body, "<link rel=\"icon\" type=\"image/svg+xml\" href=\"goz.svg\">"));
     EXPECT_TRUE(Holds(page->body, "<img class=\"mark\" src=\"goz.svg\""));
+
+    // The eye the header shows while no service runs.
+    const httplib::Result asleep = client.Get("/goz-asleep.svg");
+    ASSERT_TRUE(asleep);
+    EXPECT_EQ(asleep->status, ok);
+    EXPECT_EQ(asleep->get_header_value("Content-Type"), "image/svg+xml");
+    const httplib::Result app = client.Get("/app.js");
+    ASSERT_TRUE(app);
+    EXPECT_TRUE(Holds(app->body, "'goz-asleep.svg'")) << app->body;
 }
 
 TEST(WebGatewayTest, UnknownPathIsNotFound)
@@ -390,6 +430,10 @@ TEST(WebGatewayTest, RequestUnderAnotherHostNameIsRefused)
     ASSERT_TRUE(page);
     EXPECT_EQ(page->status, forbidden);
     EXPECT_FALSE(Holds(page->body, "<html"));
+    // It says why, which names the page answers to, and how to add one.
+    EXPECT_TRUE(Holds(page->body, "does not answer to the name \"evil.example:")) << page->body;
+    EXPECT_TRUE(Holds(page->body, "\n  localhost\n")) << page->body;
+    EXPECT_TRUE(Holds(page->body, "Hosts under Tepegoz: Web")) << page->body;
 
     const httplib::Result services = client.Get("/api/services", headers);
     ASSERT_TRUE(services);
