@@ -6,7 +6,8 @@
 # - With changes not yet committed it also adds "dirty" and the time of the build in UTC, as in
 #   0.2.0+git30.27d0ae5.dirty.202611301735: two such builds of one commit are told apart, and both sort after the
 #   commit's own build and before the next commit's. The changes are found blind to line endings, which a checkout
-#   that Windows shares has as CRLF while git keeps LF.
+#   that Windows shares has as CRLF while git keeps LF: git diff --quiet answers 1 only for a change beyond them,
+#   where --name-only would still list every file whose line endings differ.
 # Without git, or without the tag, it is the project's version, with "dirty" only when git can tell.
 
 set(version "${CPACK_TEPEGOZ_PROJECT_VERSION}")
@@ -23,13 +24,13 @@ if(CPACK_TEPEGOZ_GIT)
     endif()
 
     execute_process(
-        COMMAND "${CPACK_TEPEGOZ_GIT}" diff --ignore-cr-at-eol --name-only HEAD --
+        COMMAND "${CPACK_TEPEGOZ_GIT}" diff --quiet --ignore-cr-at-eol HEAD --
         WORKING_DIRECTORY "${CPACK_TEPEGOZ_SOURCE_DIR}"
-        OUTPUT_VARIABLE changed
-        OUTPUT_STRIP_TRAILING_WHITESPACE
+        OUTPUT_QUIET
         ERROR_QUIET
-        RESULT_VARIABLE diff_failed)
-    if(NOT diff_failed AND NOT changed STREQUAL "")
+        RESULT_VARIABLE diff_result)
+    # 0: nothing changed; 1: changed; anything else: git could not tell.
+    if(diff_result EQUAL 1)
         string(TIMESTAMP built "%Y%m%d%H%M" UTC)
         if(version MATCHES "\\+")
             set(version "${version}.dirty.${built}")

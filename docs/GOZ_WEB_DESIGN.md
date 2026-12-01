@@ -155,7 +155,7 @@ Done on 2026-11-30, on `feature/goz-web`, after your decisions of that day (see
   needs no name at the server.
 - **Other sites:** a web page on another site cannot make a browser send that header without the gateway's
   consent, which it never gives. The header therefore also does the work a session cookie would have done
-  against them. An `Origin` that is not the gateway's own is refused too.
+  against them. An `Origin` that is not the page the browser asked for, port included, is refused too.
 
 **Reaching it from other machines:**
 
@@ -306,6 +306,13 @@ opened under every name but its full DNS name, `BLG2A-BB08184.tbtk.gov.tr`, whic
 address the gateway now also accepts the names DNS gives the machine's own addresses (reverse lookups, waited for
 at most 3 s at start). Only the network's DNS decides those, so the protection against DNS rebinding holds. A
 refused request now says why, lists the accepted names, and says how to add one (`Web: Hosts`).
+
+**Through a port forward** (2026-12-01): on a real Ubuntu 24.04, reached from Windows through a forward from port
+16672 to 6672, the page refused itself (`Host: 127.0.0.1:16672`, 403). The `Host` check wanted the gateway's own
+port, which a port forward, an SSH tunnel or NAT changes. It now compares only the name, which is all that
+matters against DNS rebinding: an attacker chooses the port of their own address anyway. A request that changes
+something must have no `Origin`, or `http://` followed by its `Host`, port included, so a page that another
+program serves on this machine still cannot send commands.
 
 ## What Göz does today, and where each part would go
 

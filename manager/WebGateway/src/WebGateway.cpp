@@ -44,7 +44,9 @@ namespace web_gateway
 namespace
 {
 
-constexpr int http_port = 80;
+constexpr std::size_t max_port_digits = 5;
+constexpr int max_port = 65535;
+constexpr std::string_view origin_scheme = "http://";
 constexpr std::string_view null_json = "null";
 constexpr std::int64_t nanoseconds_per_millisecond = 1000000;
 constexpr unsigned char first_c1_control = 0x80;
@@ -105,6 +107,58 @@ std::string AsHostName(std::string_view name)
     }
 
     return std::string{name};
+}
+
+bool IsPortNumber(std::string_view text)
+{
+    if (text.empty() || text.size() > max_port_digits)
+    {
+        return false;
+    }
+
+    int value = 0;
+    for (const char digit : text)
+    {
+        if (digit < '0' || digit > '9')
+        {
+            return false;
+        }
+        value = value * 10 + (digit - '0');
+    }
+    return value <= max_port;
+}
+
+// The name in a Host header, with an IPv6 address in its brackets and without the port; empty when the value is
+// malformed.
+std::string_view HostNameOf(std::string_view host)
+{
+    std::size_t nameEnd = host.find(':');
+    if (host.starts_with("["))
+    {
+        const std::size_t close = host.find(']');
+        if (close == std::string_view::npos)
+        {
+            return {};
+        }
+
+        nameEnd = close + 1 == host.size() ? std::string_view::npos : close + 1;
+        if (nameEnd != std::string_view::npos && host[nameEnd] != ':')
+        {
+            return {};
+        }
+    }
+
+    if (nameEnd == std::string_view::npos)
+    {
+        return host;
+    }
+
+    if (!IsPortNumber(host.substr(nameEnd + 1)))
+    {
+        return {};
+    }
+
+    return host.substr(0, nameEnd);
 }
 
 void AddName(std::vector<std::string>& names, std::string_view name)
@@ -439,19 +493,9 @@ std::vector<std::string> HostNames(std::string_view listenAddress, const std::ve
     return names;
 }
 
-bool IsOwnHost(std::string_view host, const std::vector<std::string>& names, int port)
+bool IsOwnHost(std::string_view host, const std::vector<std::string>& names)
 {
-    const std::string suffix = ":" + std::to_string(port);
-    std::string_view name = host;
-    if (name.ends_with(suffix))
-    {
-        name.remove_suffix(suffix.size());
-    }
-    else if (port != http_port)
-    {
-        return false;
-    }
-
+    const std::string_view name = HostNameOf(host);
     if (name.empty())
     {
         return false;
@@ -459,6 +503,16 @@ bool IsOwnHost(std::string_view host, const std::vector<std::string>& names, int
 
     return std::any_of(names.begin(), names.end(),
                        [name](const std::string& known) { return EqualsWithoutCase(name, known); });
+}
+
+bool IsOwnOrigin(std::string_view origin, std::string_view host)
+{
+    if (host.empty())
+    {
+        return false;
+    }
+
+    return EqualsWithoutCase(origin, std::string{origin_scheme} + std::string{host});
 }
 
 UserCode ReadUser(std::string_view header, std::string& out)

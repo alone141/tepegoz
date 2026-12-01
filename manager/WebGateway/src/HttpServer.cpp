@@ -30,7 +30,6 @@ constexpr int internal_error = 500;
 constexpr int service_unavailable = 503;
 constexpr std::string_view text_type = "text/plain; charset=utf-8";
 constexpr std::string_view event_stream_type = "text/event-stream";
-constexpr std::string_view origin_scheme = "http://";
 
 void Refuse(httplib::Response& response, int status, std::string_view text)
 {
@@ -269,7 +268,7 @@ private:
     bool Admitted(const httplib::Request& request, httplib::Response& response) const
     {
         const std::string host = request.get_header_value("Host");
-        if (!IsOwnHost(host, settings.hostNames, port))
+        if (!IsOwnHost(host, settings.hostNames))
         {
             Refuse(response, forbidden, NotServedText(host, settings.hostNames));
             return false;
@@ -281,9 +280,7 @@ private:
         }
 
         const std::string origin = request.get_header_value("Origin");
-        const bool ownOrigin = origin.rfind(origin_scheme, 0) == 0 &&
-                               IsOwnHost(std::string_view{origin}.substr(origin_scheme.size()), settings.hostNames, port);
-        if (!origin.empty() && !ownOrigin)
+        if (!origin.empty() && !IsOwnOrigin(origin, host))
         {
             Refuse(response, forbidden, "Requests from other sites are refused.");
             return false;

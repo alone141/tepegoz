@@ -229,7 +229,7 @@ TEST(WebGatewayTest, HostNamesOnEveryAddressHoldTheNamesDnsGivesItsAddresses)
             continue;
         }
 
-        EXPECT_TRUE(web_gateway::IsOwnHost(std::string{host} + ":6672", names, 6672)) << host;
+        EXPECT_TRUE(web_gateway::IsOwnHost(std::string{host} + ":6672", names)) << host;
     }
     ::freeifaddrs(list);
 }
@@ -237,35 +237,67 @@ TEST(WebGatewayTest, HostNamesOnEveryAddressHoldTheNamesDnsGivesItsAddresses)
 TEST(WebGatewayTest, IsOwnHostAcceptsAKnownNameWithThePort)
 {
     const std::vector<std::string> names = web_gateway::HostNames("192.168.1.20", {});
-    EXPECT_TRUE(web_gateway::IsOwnHost("localhost:6672", names, 6672));
-    EXPECT_TRUE(web_gateway::IsOwnHost("LocalHost:6672", names, 6672));
-    EXPECT_TRUE(web_gateway::IsOwnHost("127.0.0.1:6672", names, 6672));
-    EXPECT_TRUE(web_gateway::IsOwnHost("[::1]:6672", names, 6672));
-    EXPECT_TRUE(web_gateway::IsOwnHost("192.168.1.20:6672", names, 6672));
+    EXPECT_TRUE(web_gateway::IsOwnHost("localhost:6672", names));
+    EXPECT_TRUE(web_gateway::IsOwnHost("LocalHost:6672", names));
+    EXPECT_TRUE(web_gateway::IsOwnHost("127.0.0.1:6672", names));
+    EXPECT_TRUE(web_gateway::IsOwnHost("[::1]:6672", names));
+    EXPECT_TRUE(web_gateway::IsOwnHost("192.168.1.20:6672", names));
+}
+
+TEST(WebGatewayTest, IsOwnHostAcceptsAKnownNameOnAnyPortOrNone)
+{
+    // Through a port forward, an SSH tunnel or NAT the browser names another port.
+    const std::vector<std::string> names = web_gateway::HostNames("127.0.0.1", {});
+    EXPECT_TRUE(web_gateway::IsOwnHost("127.0.0.1:16672", names));
+    EXPECT_TRUE(web_gateway::IsOwnHost("localhost:80", names));
+    EXPECT_TRUE(web_gateway::IsOwnHost("localhost:65535", names));
+    EXPECT_TRUE(web_gateway::IsOwnHost("localhost", names));
+    EXPECT_TRUE(web_gateway::IsOwnHost("[::1]", names));
 }
 
 TEST(WebGatewayTest, IsOwnHostRefusesAnotherName)
 {
     const std::vector<std::string> names = web_gateway::HostNames("127.0.0.1", {});
-    EXPECT_FALSE(web_gateway::IsOwnHost("evil.example:6672", names, 6672));
-    EXPECT_FALSE(web_gateway::IsOwnHost("192.168.1.20:6672", names, 6672));
-    EXPECT_FALSE(web_gateway::IsOwnHost("localhost.evil.example:6672", names, 6672));
-    EXPECT_FALSE(web_gateway::IsOwnHost("", names, 6672));
-    EXPECT_FALSE(web_gateway::IsOwnHost(":6672", names, 6672));
+    EXPECT_FALSE(web_gateway::IsOwnHost("evil.example:6672", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost("evil.example", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost("192.168.1.20:6672", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost("localhost.evil.example:6672", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost("[::2]:6672", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost("", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost(":6672", names));
 }
 
-TEST(WebGatewayTest, IsOwnHostRefusesAnotherPort)
+TEST(WebGatewayTest, IsOwnHostRefusesAMalformedPort)
 {
     const std::vector<std::string> names = web_gateway::HostNames("127.0.0.1", {});
-    EXPECT_FALSE(web_gateway::IsOwnHost("localhost:6673", names, 6672));
-    EXPECT_FALSE(web_gateway::IsOwnHost("localhost", names, 6672));
+    EXPECT_FALSE(web_gateway::IsOwnHost("localhost:", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost("localhost:http", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost("localhost:6672:1", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost("localhost:65536", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost("localhost:123456", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost("[::1]6672", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost("[::1", names));
+    EXPECT_FALSE(web_gateway::IsOwnHost("::1", names));
 }
 
-TEST(WebGatewayTest, IsOwnHostWithoutAPortIsPort80)
+TEST(WebGatewayTest, IsOwnOriginIsTheHostWithItsPort)
 {
-    const std::vector<std::string> names = web_gateway::HostNames("127.0.0.1", {});
-    EXPECT_TRUE(web_gateway::IsOwnHost("localhost", names, 80));
-    EXPECT_TRUE(web_gateway::IsOwnHost("localhost:80", names, 80));
+    EXPECT_TRUE(web_gateway::IsOwnOrigin("http://localhost:6672", "localhost:6672"));
+    EXPECT_TRUE(web_gateway::IsOwnOrigin("http://127.0.0.1:16672", "127.0.0.1:16672"));
+    EXPECT_TRUE(web_gateway::IsOwnOrigin("http://[::1]:6672", "[::1]:6672"));
+    EXPECT_TRUE(web_gateway::IsOwnOrigin("HTTP://LocalHost:6672", "localhost:6672"));
+    EXPECT_TRUE(web_gateway::IsOwnOrigin("http://localhost", "localhost"));
+}
+
+TEST(WebGatewayTest, IsOwnOriginRefusesAnotherPortSchemeOrName)
+{
+    EXPECT_FALSE(web_gateway::IsOwnOrigin("http://localhost:8080", "localhost:6672"));
+    EXPECT_FALSE(web_gateway::IsOwnOrigin("http://localhost", "localhost:6672"));
+    EXPECT_FALSE(web_gateway::IsOwnOrigin("https://localhost:6672", "localhost:6672"));
+    EXPECT_FALSE(web_gateway::IsOwnOrigin("http://127.0.0.1:6672", "localhost:6672"));
+    EXPECT_FALSE(web_gateway::IsOwnOrigin("http://localhost:6672/", "localhost:6672"));
+    EXPECT_FALSE(web_gateway::IsOwnOrigin("null", "localhost:6672"));
+    EXPECT_FALSE(web_gateway::IsOwnOrigin("http://", ""));
 }
 
 TEST(WebGatewayTest, ReadUserDecodesThePercentEncoding)
@@ -636,11 +668,47 @@ TEST(WebGatewayTest, RequestFromThePagesOwnOriginIsAnswered)
 {
     CommandFixture fixture{BrokerAnswer::Accept};
     ASSERT_TRUE(fixture.Started());
+    // As a browser that opened http://localhost:PORT/ sends it.
+    const std::string host = "localhost:" + std::to_string(fixture.gateway.Port());
     httplib::Headers headers = WithUser();
-    headers.emplace("Origin", "http://localhost:" + std::to_string(fixture.gateway.Port()));
+    headers.emplace("Host", host);
+    headers.emplace("Origin", "http://" + host);
     const httplib::Result result = fixture.Post("/api/services/steady/stop", headers);
     ASSERT_TRUE(result);
     EXPECT_EQ(result->status, ok) << result->body;
+}
+
+TEST(WebGatewayTest, RequestThroughAForwardedPortIsAnswered)
+{
+    CommandFixture fixture{BrokerAnswer::Accept};
+    ASSERT_TRUE(fixture.Started());
+    // A browser that reaches the page through a port forward names the forward's port in Host and in Origin.
+    httplib::Headers headers = WithUser();
+    headers.emplace("Host", "127.0.0.1:16672");
+    headers.emplace("Origin", "http://127.0.0.1:16672");
+
+    httplib::Client client{loopback, fixture.gateway.Port()};
+    const httplib::Result page = client.Get("/", headers);
+    ASSERT_TRUE(page);
+    EXPECT_EQ(page->status, ok) << page->body;
+
+    const httplib::Result result = fixture.Post("/api/services/steady/stop", headers);
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->status, ok) << result->body;
+}
+
+TEST(WebGatewayTest, RequestFromAnotherPortOfThisMachineIsRefused)
+{
+    CommandFixture fixture{BrokerAnswer::Accept};
+    ASSERT_TRUE(fixture.Started());
+    // A page served by another program on this machine: the name is the gateway's own, the port is not.
+    httplib::Headers headers = WithUser();
+    headers.emplace("Host", "127.0.0.1:" + std::to_string(fixture.gateway.Port()));
+    headers.emplace("Origin", "http://127.0.0.1:8080");
+    const httplib::Result result = fixture.Post("/api/services/steady/start", headers);
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->status, forbidden);
+    EXPECT_TRUE(fixture.broker.Received().empty());
 }
 
 TEST(WebGatewayTest, CommandGoesToTheManagerAsWebAndIsRecordedWithTheName)

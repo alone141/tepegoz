@@ -891,6 +891,10 @@ browser.
   by default on 127.0.0.1 only: see `tepegoz --help`.
 - **Plain HTTP,** so any browser opens it, with no certificate to install. It is meant for closed networks: names
   and everything the page shows cross the network unencrypted.
+- **Through a port forward or an SSH tunnel** it opens on whichever port the browser uses, such as
+  `ssh -L 16672:localhost:6672 MACHINE` and then `http://localhost:16672/`. It answers only to the machine's own
+  names (see `Hosts` under [`Tepegoz`](#tepegoz)), and takes commands only from the page itself, not from a page of
+  another site or of another port.
 
 ## Ports and network access
 

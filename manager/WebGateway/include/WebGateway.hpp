@@ -98,13 +98,22 @@ std::string ServicesJson(const status_table::StatusTable& table, std::string_vie
 std::vector<std::string> HostNames(std::string_view listenAddress, const std::vector<std::string>& extra);
 
 /**
- * @brief Tell whether a Host header, or the host and port of an Origin, names this gateway.
- * @param host The value, such as "localhost:6672".
+ * @brief Tell whether a Host header names this gateway. Only the name counts against DNS rebinding: the port is
+ *        not compared, so that the page still opens through a port forward, an SSH tunnel or NAT.
+ * @param host The value, such as "localhost:6672" or "[::1]:6672".
  * @param names The names it may give, as HostNames returns them. Letter case does not count.
- * @param port The port the gateway listens on.
- * @return true for one of @p names with @p port; without a port only when @p port is 80.
+ * @return true for one of @p names, with or without a port; false for another name or a malformed port.
  */
-bool IsOwnHost(std::string_view host, const std::vector<std::string>& names, int port);
+bool IsOwnHost(std::string_view host, const std::vector<std::string>& names);
+
+/**
+ * @brief Tell whether a request's Origin is the page the browser asked for, so that a page on another site, or on
+ *        another port of this machine, cannot send commands.
+ * @param origin The Origin header, such as "http://localhost:6672".
+ * @param host The request's Host header, which IsOwnHost has accepted.
+ * @return true when @p origin is http:// followed by @p host, port included. Letter case does not count.
+ */
+bool IsOwnOrigin(std::string_view origin, std::string_view host);
 
 // out is the decoded name; the code says what is wrong when there is none.
 /**
