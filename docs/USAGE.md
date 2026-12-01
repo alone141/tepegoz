@@ -889,7 +889,8 @@ browser.
   with the manager. Its lines go to the manager's output, so under systemd to the manager's journal.
 - **Moving it or turning it off:** the `Web` keys of [`Tepegoz`](#tepegoz). `tepegoz web` can also be run by hand,
   by default on 127.0.0.1 only: see `tepegoz --help`.
-- **Plain HTTP:** names and everything the page shows cross the network unencrypted.
+- **Plain HTTP,** so any browser opens it, with no certificate to install. It is meant for closed networks: names
+  and everything the page shows cross the network unencrypted.
 
 ## Ports and network access
 

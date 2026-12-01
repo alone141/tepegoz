@@ -1,8 +1,9 @@
 # Göz in the browser: design note
 
-Written on 2026-11-27. **Status: a proposal, with its one-day trial done** on 2026-11-30 (branch
-`feature/goz-web`): one page that shows the live table of services. Nothing else is built. The note answers one
-question: what would it take to serve Göz as a web page from the `tepegoz` binary, and is it worth doing.
+Written on 2026-11-27. **Status: built** on the branch `feature/goz-web` (2026-11-30): the page does what Göz
+does, and the manager serves it itself. Every decision was settled by 2026-12-01; see
+[Decisions that are yours](#decisions-that-are-yours). The summary and the sections up to
+[Step 1](#step-1) are the proposal as it was written, with notes where a decision changed it.
 
 ## Summary
 
@@ -11,7 +12,8 @@ question: what would it take to serve Göz as a web page from the `tepegoz` bina
 - **Not inside the manager:** the manager runs as root and keeps the services alive. A web server that reads
   requests from the network does not belong in that process.
 - **A login from the first version:** a page in a browser can be reached by any other page open in that browser.
-  Through the service registry that would mean running a program as root.
+  Through the service registry that would mean running a program as root. *Decided otherwise: the page asks for a
+  name, which is recorded and not checked (decision 3); the gateway's checks of `Host` and `Origin` stay.*
 - **What it buys:** a viewing machine needs a browser and nothing else. The Python 3.8 pins, the carried package
   folder, the newer pip and `libxcb-cursor0` all go, on Linux and on Windows.
 - **What it does not buy:** one language. Python leaves the product, and JavaScript enters it.
@@ -224,7 +226,8 @@ through the page (only the dry run); a change from another machine.
 
 **Left:**
 
-- **Step 6:** an identity of the gateway's own, and the manager's ports closed to the network.
+- **Step 6:** an identity of the gateway's own, and the manager's ports closed to the network. *The identity was
+  done on 2026-11-30; the ports stay open, decided on 2026-12-01 (decision 10).*
 
 ## Run by the manager
 
@@ -296,7 +299,7 @@ Done on 2026-11-30, at your word ("Yes, do it"): the first part of step 6.
 - against the real manager, 30 commands sent as Göz sends them and 30 through the page at the same moments:
   every one was answered. With both under `GUI`, as before, one answer of 60 was lost in the same run.
 
-**Left of step 6:** closing the manager's ports to the network, decision 10.
+**Nothing is left of step 6:** the manager's ports stay open to the network, decided on 2026-12-01 (decision 10).
 
 **The machine's full name** (2026-11-30): you found the page opened only as `127.0.0.1`. From this machine it
 opened under every name but its full DNS name, `BLG2A-BB08184.tbtk.gov.tr`, which got an empty 403. On every
@@ -384,7 +387,8 @@ can also make one up per start (`DynamicUser=`).
   clients with that identity take each other's connection over. While Göz and the gateway both run, that known
   limit applies between them. *Done on 2026-11-30: the gateway is `WEB`.*
 - **A setting to listen on 127.0.0.1 only.** Once the page is how people look in from other machines, the four
-  open ports can close. That is also the moment Göz stops working from another machine.
+  open ports can close. That is also the moment Göz stops working from another machine. *Not to be built: the
+  ports stay open, decided on 2026-12-01 (decision 10).*
 
 ## Security
 
@@ -422,7 +426,8 @@ point once those ports are closed. TLS needs a TLS library, and the tree has non
 - **A proxy in front** (stunnel, nginx) would do it without touching the build, but is one more program to
   install and configure on each machine.
 
-I would start with plain HTTP and decide on TLS together with closing the ports.
+I would start with plain HTTP and decide on TLS together with closing the ports. *Decided on 2026-12-01: plain
+HTTP, with no TLS in the code, for the widest compatibility (decision 4).*
 
 ## The page
 
@@ -436,7 +441,7 @@ I would start with plain HTTP and decide on TLS together with closing the ports.
 - **Logic stays on the server where it can.** The CPU figure, for one, is already computed in C++
   (`StatusTable`). Less JavaScript means less code without tests.
 - **The mark and the name** are yours to choose, as before. Reusing `goz.svg` and the name Göz is the obvious
-  starting point, not a decision.
+  starting point, not a decision. *Decided: Göz's mark (2026-11-30) and the name Tepegöz (2026-12-01).*
 - **The look, decided on 2026-11-30:** Göz's own dark theme in every browser, whatever the system's light or dark
   setting, picked from three mock-ups (the earlier light-and-dark palette, Göz's dark theme, and a tidied light and
   dark). Its colours are Göz's (`gui/process_views.py`), but for Unknown, lightened to `#bc8cff`, because the page
@@ -508,7 +513,7 @@ These are estimates. The C++ study's first estimate also grew once its trial was
 | 3 | Logs: the journal client, the manager's page, **Journal**, **cgroup PIDs**, a process's log, recording | 2 to 3 |
 | 4 | The service dialog and the registry actions. This is the most intricate part of Göz. | 2 to 3 |
 | 5 | Graph history and the wide view, the unit, the install, the documents, the scenario | 2 |
-| 6 | Later and separate: the manager's ports closed to the network, an identity for the gateway, TLS if chosen | 2 to 3 |
+| 6 | Later and separate: the manager's ports closed to the network, an identity for the gateway, TLS if chosen. *The identity was done; the rest was decided against on 2026-12-01.* | 2 to 3 |
 
 Steps 0 to 5 come to 11.5 to 13.5 days; with step 6, 13.5 to 16.5. Each step leaves something that works, and
 Göz stays until the page can do everything it does.
@@ -531,7 +536,8 @@ Sizes I expect: 2,000 to 3,000 lines of C++ for the gateway with tests of about 
 
 ## Decisions that are yours
 
-Decided on 2026-11-30: 1 (go ahead now), 2, 3, 5 and 6, as each line says.
+Decided on 2026-11-30: 1 (go ahead now), 2, 3, 5 and 6; on 2026-12-01: 4, 7, 8 and 10, as each line says. 9
+stands as built.
 
 1. **Go or no, and when.** My recommendation: yes, starting with the trial, after the next release. *You started
    it on 2026-11-30.*
@@ -541,15 +547,21 @@ Decided on 2026-11-30: 1 (go ahead now), 2, 3, 5 and 6, as each line says.
 3. **Who has to log in.** Everyone, or only those who send commands and register. And one password, or one for
    viewing and one for control. *Decided: no password, a required name to see who did what.*
 4. **Transport.** Plain HTTP first and TLS with step 6 (recommended), or TLS from the start, with Mbed TLS
-   bundled or a proxy in front.
+   bundled or a proxy in front. *Decided on 2026-12-01: plain HTTP, as you asked for "maximum compatibility".
+   Every browser opens it, with no certificate to install or warning to accept, and nothing is added to the
+   build. No TLS in the code; a proxy in front stays possible without changing it.*
 5. **Registering through the page.** Bound to `RemoteRegistration` (recommended), or a switch of its own.
    *Decided: bound to `RemoteRegistration`.*
 6. **Recording logs.** A download in the browser, or files the gateway writes on the manager's machine.
    *Decided: the gateway records on the manager's machine, and the page downloads the files.*
 7. **The change-over.** One release with both Göz and the page, or a switch in one release as the rename was.
-8. **The name and the mark** of the page.
-9. **The port.** 6672 would follow the others.
-10. **Closing the manager's ports** to the network once the page is the way in.
+   *Decided on 2026-12-01: both stay. Göz and the page ship together, with no release set for Göz to leave.*
+8. **The name and the mark** of the page. *Decided: Göz's eye in the header and the browser tab (2026-11-30), and
+   the name Tepegöz (2026-12-01).*
+9. **The port.** 6672 would follow the others. *As built: 6672, which `Web: Port` changes.*
+10. **Closing the manager's ports** to the network once the page is the way in. *Decided on 2026-12-01: they stay
+    open. The system runs on closed networks, so the gain is not worth it, and Göz keeps working from other
+    machines.*
 
 ## If this is picked up
 
@@ -560,11 +572,14 @@ Decided on 2026-11-30: 1 (go ahead now), 2, 3, 5 and 6, as each line says.
 - **Two of the clients the gateway needs are built** (2026-11-30), with tests, but not used by it yet:
   - `manager/JournalClient`, the journal server's requests on 6670 and the parsing of their answers;
   - `manager/BrokerStatus`, the broker's status and events on 6669, with message rates and the last 500 events.
-- **Steps 2 to 5 are done,** but for the systemd unit, the install and the usage guide; see
-  [Steps 2 to 5](#steps-2-to-5).
+- **Steps 2 to 5 are done;** see [Steps 2 to 5](#steps-2-to-5). The page needs no systemd unit, since the manager
+  runs it, and the installers and the usage guide cover it.
 - **Check the library facts again** before taking a newer version. They are from 2026-11-27, and the library
   changes fast.
 - **The stand-in for tests:** `StatusClientTest.cpp` has a `FakeManager` to start from. `gui/mock_publisher.py`
   speaks all five protocols and is the fastest way to look at a page without a manager.
 - **The page is run by the manager** (2026-11-30); see [Run by the manager](#run-by-the-manager).
-- **The decisions still open:** 4, 7, 8 and 10. The port of 9 is 6672 by default, and `Web: Port` changes it.
+- **No decision is open:** the last four were settled on 2026-12-01.
+- **Still to check before a release,** on a real Ubuntu 20.04: an install with root and systemd, so the page's
+  change to `nobody` and its records folder; the page in that machine's Firefox; GPU figures; a change through the
+  registry from another machine.
