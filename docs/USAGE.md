@@ -99,7 +99,7 @@ cmake --build build-package --target installers
 They are written to `build-package/installers/`, each with a `.sha256` file. The `package` target makes the
 same two installers, but also leaves a `.json` that cpack writes to describe the `.run`'s files. The version is the project's at a
 release tag. After it, the version adds the number of commits since the tag and the last commit, as in
-`0.2.0+git31.1a2b3c4`, so a build of unreleased work is not taken for the release. Making the `.deb` needs
+`0.3.0+git31.1a2b3c4`, so a build of unreleased work is not taken for the release. Making the `.deb` needs
 `dpkg-dev`; the `.run` needs nothing besides CMake.
 
 ## Running the manager
@@ -197,7 +197,7 @@ Lines about one service start with its name in brackets, for example `[server] p
 Services in `Pipe` mode have their output logged the same way: `[server] <the line it printed>`.
 
 Each start of the manager begins its log with an eye, 15 lines of Braille characters, and then its version:
-`TEPEGOZ VERSION: 0.2.0`. A console without UTF-8 or a Braille font shows the eye's lines garbled.
+`TEPEGOZ VERSION: 0.3.0`. A console without UTF-8 or a Braille font shows the eye's lines garbled.
 
 ## Command line
 

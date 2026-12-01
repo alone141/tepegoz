@@ -587,6 +587,7 @@ stands as built.
   speaks all five protocols and is the fastest way to look at a page without a manager.
 - **The page is run by the manager** (2026-11-30); see [Run by the manager](#run-by-the-manager).
 - **No decision is open:** the last four were settled on 2026-12-01.
-- **Still to check before a release,** on a real Ubuntu 20.04: an install with root and systemd, so the page's
-  change to `nobody` and its records folder; the page in that machine's Firefox; GPU figures; a change through the
-  registry from another machine.
+- **Released in 0.3.0** (2026-12-01). An install with root and systemd was tried on a real Ubuntu 24.04 that
+  day: the page's change to `nobody`, its records folder, and the registry refusing a change from another machine
+  all worked. **Still not checked:** a real Ubuntu 20.04, the page in its Firefox 75, GPU figures, and a change
+  through the registry from another machine with `RemoteRegistration: true`.

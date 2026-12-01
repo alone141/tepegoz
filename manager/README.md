@@ -71,7 +71,12 @@ The version the manager logs at start, under its eye, is the one in the root `pr
 `tepegoz validate --config FILE` reports YAML errors with their line, unknown keys,
 values of the wrong kind, reserved names, missing dependencies and cycles.
 
-### Unreleased
+### 0.3.0
+**Not yet checked** for this release: a real Ubuntu 20.04 machine (it was tried on a real Ubuntu 24.04 with root
+and systemd, and built and tested on 20.04 under WSL1, which has no systemd and no cgroups), the web page in
+Firefox 75, the browser 20.04 was released with, and GPU figures on the web page, since no machine it was tried
+on has an NVIDIA card.
+
 **ProcessManager is now called Tepegöz**, and every name it had changes with it. Only the new names are read,
 so a machine that runs an earlier version needs the steps below before it runs this one.
 
@@ -245,7 +250,7 @@ targets `ProcessManager`, `ProcessManagerApp` and `process_manager_tests` are `T
   for any Linux with systemd. Both install what `cmake --install` does, without the test programs. They put the
   configuration in place when there is none, and enable and start the manager. Both remove themselves again:
   `apt remove` or `purge`, and `uninstall.sh` with or without `--purge`. After a release tag the version
-  names the commits since, as in `0.2.0+git31.1a2b3c4`. See the usage guide, "Installers".
+  names the commits since, as in `0.3.0+git31.1a2b3c4`. See the usage guide, "Installers".
 
 ### 0.2.0
 - The configuration is YAML: a `Services` list with the keys of the former INI sections, any number of
