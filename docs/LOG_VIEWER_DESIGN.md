@@ -1,6 +1,6 @@
 # Log viewer in the web page
 
-**Status: built** on the branch `feature/log-viewer` (2026-12-07), every step below. A view of the web page for
+**Status: released in 0.4.0** (2026-12-07), every step below; built on the branch `feature/log-viewer`. A view of the web page for
 reading and filtering the services' logs: the capabilities of logviewer 0.1.0, as listed in Turkish by the user on
 2026-12-07, adapted to how Tepegöz reads logs. What was checked, and what was not, is at the end.
 

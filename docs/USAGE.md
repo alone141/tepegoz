@@ -99,7 +99,7 @@ cmake --build build-package --target installers
 They are written to `build-package/installers/`, each with a `.sha256` file. The `package` target makes the
 same two installers, but also leaves a `.json` that cpack writes to describe the `.run`'s files. The version is the project's at a
 release tag. After it, the version adds the number of commits since the tag and the last commit, as in
-`0.3.0+git31.1a2b3c4`, so a build of unreleased work is not taken for the release. Making the `.deb` needs
+`0.4.0+git31.1a2b3c4`, so a build of unreleased work is not taken for the release. Making the `.deb` needs
 `dpkg-dev`; the `.run` needs nothing besides CMake.
 
 ## Running the manager
@@ -197,7 +197,7 @@ Lines about one service start with its name in brackets, for example `[server] p
 Services in `Pipe` mode have their output logged the same way: `[server] <the line it printed>`.
 
 Each start of the manager begins its log with an eye, 15 lines of Braille characters, and then its version:
-`TEPEGOZ VERSION: 0.3.0`. A console without UTF-8 or a Braille font shows the eye's lines garbled.
+`TEPEGOZ VERSION: 0.4.0`. A console without UTF-8 or a Braille font shows the eye's lines garbled.
 
 ## Command line
 
@@ -942,6 +942,20 @@ starts with the newest 10,000 lines.
 - **Open file...** reads a text file into the list instead of the journals: a recording from the Recording view
   (`journalctl -o short-iso` lines, with or without fractions of a second), lines that begin with `HH:MM:SS.mmm`,
   or any text. **Back to live** reads the journals again.
+- **A slow journal:** the manager's journal server gives journalctl 5 s. Where 10,000 lines take longer, on a slow
+  machine or with a large journal, the Viewer reads fewer at a time and the status line says so; it still reads
+  every line.
+- **Lines journald drops:** journald keeps at most 10,000 lines in 30 s from one unit (more when the disk has much
+  free space), and every service runs inside `tepegoz.service`, so they share that limit. Lines beyond it are
+  dropped before anything can read them, and journald logs how many it suppressed. To raise it on a machine:
+
+  ```bash
+  sudo mkdir -p /etc/systemd/system/tepegoz.service.d
+  printf '[Service]\nLogRateLimitIntervalSec=30s\nLogRateLimitBurst=100000\n' |
+      sudo tee /etc/systemd/system/tepegoz.service.d/log-rate.conf
+  sudo systemctl daemon-reload
+  sudo systemctl restart tepegoz
+  ```
 
 ## Ports and network access
 
