@@ -104,6 +104,16 @@ body { font: 14px/1.4 monospace; margin: 16px; background: #fff; color: #111; }
         eq(parser.parse('crashed', 2).level, 'CRITICAL', 'priority 2 gives CRITICAL');
     });
 
+    test('TheManagersOwnLinesAreRead', function () {
+        var broker = parser.parse('[I] Broker: = 1 connected | last 60s: 2 forwarded, 0 not delivered', null);
+        eq([broker.level, broker.source, broker.tags], ['INFO', 'Broker', []], 'level letter, source without colon');
+        var exit = parser.parse('[W] [vburst] pid 20612 terminated by signal 15', null);
+        eq([exit.level, exit.source, exit.tags, exit.message],
+           ['WARN', '', ['vburst'], 'pid 20612 terminated by signal 15'], 'a bracketed word is a tag');
+        eq(parser.parse('[E] Process: failed', null).level, 'ERROR', 'E');
+        eq(parser.parse(sample, null).source, 'InterceptListSenderProcessor', 'the sample is read as before');
+    });
+
     test('PairsTakeQuotedValuesAndSkipPunctuation', function () {
         var read = parser.parse('[INFO ] S [T] name="two words", n=5; flag=on', null);
         eq(read.pairs, ['name', 'two words', '', 'n', '5', '', 'flag', 'on', ''], 'pairs');

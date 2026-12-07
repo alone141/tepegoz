@@ -96,10 +96,33 @@ AND matches no Hide rule`. Exempt levels are WARN and above, on by default.
   which answers `services` reads with lines in logviewer's format: lines of seven services and the manager merged,
   commands and answers of different services tied by `corr`.
 
+## Checked on a real journal (2026-12-07, the trial VM: Ubuntu 24.04, systemd 255, no hardware acceleration)
+
+- **The read:** the `.deb` from this branch installed, and later upgraded over itself. Three services logging in
+  logviewer's format (`vradar` about 50 lines a second, `vfusion` answering its KeepAliveCommands with the same
+  `corr`, and `vburst`, 15,000 numbered lines at once). `--output-fields` works; each line came with its service,
+  pid, time, priority and message.
+- **Reading on from a cursor:** 15,000 burst lines read from a cursor taken before it, 1,000 at a time, came in
+  order with none missing, every answer `full` until the last. So `-n N --after-cursor=C` gives the oldest N
+  after C, as journalctl's source said.
+- **Found there: journalctl can be slower than the server allows.** This VM needs 9.2 s for 10,000 entries, and
+  the journal server gives journalctl 5 s, so every 10,000-line read was refused and the page would never have
+  caught up. A real machine is many times faster, but a slow one or a large journal can meet the same limit. The
+  page now halves its step after a read refused for taking too long, grows it back by a quarter after ten quick
+  reads in a row, and does not grow past 80 % of a refused size for 5 minutes. The status line says when it reads
+  in smaller steps. In the VM, through the forwarded page, the Viewer settled at 2,000 lines a read and got all
+  15,000 burst lines in order.
+- **The manager's own lines** read `[I] Broker: ...` and `[I] [vburst] pid 42 terminated by signal 15`: one-letter
+  levels are read as INFO, WARN and so on, a source loses its colon, and a bracketed word is a tag, not a source.
+- **journald's rate limit:** 10,000 lines in 30 s per unit by default, and every service runs inside
+  `tepegoz.service`, so they share it. journald scales it up with the disk's free space; in the VM 15,000 lines in
+  6.7 s were not cut. On a target with a fuller disk lines could be dropped, before the Viewer sees them. Setting
+  `LogRateLimitIntervalSec=` and `LogRateLimitBurst=` in the unit would decide it; that is left to decide.
+
 **Not checked:**
 
-- **A real journal.** WSL1 has no journald, so `journalctl` itself, with `--output-fields` and the cursor, has not
-  run under the Viewer. The trial VM (an Ubuntu 24.04 with systemd) is where to do it.
+- **Ubuntu 20.04's journalctl (systemd 245)** itself: `--output-fields` exists since systemd 236, but it has only
+  run with 255.
 - **Firefox 75.** The code avoids what came after it, but it has run only in a current Chromium.
 - **A long run,** for memory over hours.
 - **One flaky test elsewhere:** `StatusClientTest.AppliedReloadIsToldWithTheNames` failed once in a full parallel run

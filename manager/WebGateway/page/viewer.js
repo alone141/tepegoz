@@ -1353,10 +1353,38 @@
         });
     }
 
+    // Lines asked for in one read. The journal server gives journalctl 5 s; where 10,000 lines take longer, as on a
+    // slow machine or a large journal, the read is refused, so the step halves after each such refusal and grows
+    // back by a quarter after every readsBeforeGrowing reads in a row that took less than a second. A size that was
+    // refused caps the growth at 80 % of it for ceilingMs, so the reader does not keep losing 5 s finding it again.
+    var minRead = 250;
+    var readsBeforeGrowing = 10;
+    var quickReadMs = 1000;
+    var ceilingMs = 300000;
+    reading.step = maxRead;
+    reading.quickReads = 0;
+    reading.ceiling = maxRead;
+    reading.ceilingUntil = 0;
+
+    function growthLimit() {
+        return Date.now() < reading.ceilingUntil ? Math.max(minRead, Math.floor(reading.ceiling * 0.8)) : maxRead;
+    }
+
+    function readLines() {
+        return reading.cursor === '' ? Math.max(1, Math.min(settings.startLines, reading.step)) : reading.step;
+    }
+
     function readUrl() {
         return 'api/journal?kind=services&value=' + encodeURIComponent(reading.names.join(',')) +
-            '&lines=' + (reading.cursor === '' ? Math.max(1, settings.startLines) : maxRead) +
+            '&lines=' + readLines() +
             (reading.cursor === '' ? '' : '&cursor=' + encodeURIComponent(reading.cursor));
+    }
+
+    // A refusal because the read took too long, or no answer from the journal server in time.
+    function tooSlow(answer) {
+        var data = answer.data;
+        return answer.status === 504 ||
+            (answer.status === 502 && data && typeof data.detail === 'string' && data.detail.indexOf('longer') >= 0);
     }
 
     function poll() {
@@ -1366,6 +1394,7 @@
         reading.busy = true;
         var generation = reading.generation;
         var first = reading.cursor === '';
+        var askedAt = Date.now();
         fetch(readUrl(), {credentials: 'same-origin'}).then(function (response) {
             return response.text().then(function (text) {
                 var data = null;
@@ -1385,6 +1414,16 @@
             reading.busy = false;
             var data = answer.data;
             if (!answer.ok || data === null || typeof data !== 'object' || !Array.isArray(data.entries)) {
+                reading.quickReads = 0;
+                if (tooSlow(answer) && reading.step > minRead) {
+                    reading.ceiling = reading.step;
+                    reading.ceilingUntil = Date.now() + ceilingMs;
+                    reading.step = Math.max(minRead, Math.floor(reading.step / 2));
+                    reading.problem = '';
+                    showStatus();
+                    window.setTimeout(poll, 0);
+                    return;
+                }
                 reading.problem = answer.status === 0 ? 'No answer from this page\'s server.' :
                     data && data.error ? data.error : 'This page\'s server answered ' + answer.status + '.';
                 showStatus();
@@ -1393,6 +1432,15 @@
             }
             reading.problem = '';
             reading.lastAnswer = Date.now();
+            if (Date.now() - askedAt < quickReadMs) {
+                reading.quickReads += 1;
+                if (reading.quickReads >= readsBeforeGrowing && reading.step < growthLimit()) {
+                    reading.step = Math.min(growthLimit(), Math.ceil(reading.step * 1.25));
+                    reading.quickReads = 0;
+                }
+            } else {
+                reading.quickReads = 0;
+            }
             if (first && settings.startLines === 0) {
                 // Only the cursor is wanted: the line read to get it is older than the start.
                 data.entries = [];
@@ -1575,6 +1623,9 @@
             text = plural(shownLength(), 'line', 'lines') + ' shown of ' + store.count.toLocaleString();
             if (store.count === store.capacity) {
                 text += ' (full: the oldest leave)';
+            }
+            if (mode === 'live' && reading.step < maxRead) {
+                text += '; reading ' + reading.step.toLocaleString() + ' lines at a time, as the journal is slow here';
             }
         }
         statusText.className = 'status' + (reading.problem && mode === 'live' ? ' failed' : '');

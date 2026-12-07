@@ -7,6 +7,9 @@
 
     var params = new URLSearchParams(window.location.search);
     var rate = Number(params.get('rate') || 200);
+    // ?slowAbove=N refuses a read of more than N lines as the journal server does when journalctl takes too long.
+    var slowAbove = Number(params.get('slowAbove') || 0);
+    window.demoReads = [];
     var historyLines = Number(params.get('history') || 50000);
     var services = ['radar_bridge', 'track_fusion', 'intercept_sender', 'keepalive', 'map_server'];
     var sources = {
@@ -95,6 +98,13 @@
         var names = (query.get('value') || '').split(',');
         var lines = Math.max(1, Math.min(10000, Number(query.get('lines') || 50)));
         var cursor = query.get('cursor');
+        window.demoReads.push(lines);
+        if (slowAbove > 0 && lines > slowAbove) {
+            var refusal = {outcome: 'refused', error: 'The manager\'s journal server could not read it: journalctl ' +
+                'took longer than 5000 ms', detail: 'journalctl took longer than 5000 ms'};
+            return Promise.resolve(new Response(JSON.stringify(refusal), {status: 502,
+                headers: {'Content-Type': 'application/json'}}));
+        }
         var wanted = [];
         var lastIndex = -1;
         if (cursor === null) {

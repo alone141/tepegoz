@@ -9,9 +9,11 @@
     // From least to most severe; a level's rank is its place here. A word that is not here is a level of its own,
     // with no rank, which is never exempt.
     var levelOrder = ['TRACE', 'DEBUG', 'INFO', 'NOTICE', 'WARN', 'ERROR', 'CRITICAL', 'FATAL'];
+    // The one-letter levels are the manager's own: [I] Broker: ...
     var levelWords = {
         TRC: 'TRACE', VERBOSE: 'TRACE', DBG: 'DEBUG', INF: 'INFO', WRN: 'WARN', WARNING: 'WARN', ERR: 'ERROR',
-        CRIT: 'CRITICAL', FTL: 'FATAL', EMERG: 'FATAL', ALERT: 'FATAL', PANIC: 'FATAL'
+        CRIT: 'CRITICAL', FTL: 'FATAL', EMERG: 'FATAL', ALERT: 'FATAL', PANIC: 'FATAL',
+        V: 'TRACE', D: 'DEBUG', I: 'INFO', N: 'NOTICE', W: 'WARN', E: 'ERROR', C: 'CRITICAL', F: 'FATAL'
     };
     // The journal's priority, for a line without a level of its own. Everything a service prints reaches the
     // journal as 6, info, so 6 and 7 give no level: such lines stay plain text.
@@ -28,8 +30,9 @@
 
     // ---- Reading a line ----
 
-    // [LEVEL] Source [Tag][Tag] the rest. The tags may be apart or together, and there may be none.
-    var defaultHeader = '^\\[\\s*([A-Za-z]+)\\s*\\]\\s+(\\S+)\\s*((?:\\[[^\\]]*\\]\\s*)*)(.*)$';
+    // [LEVEL] Source [Tag][Tag] the rest. The tags may be apart or together, and there may be none; so may the
+    // source, which never starts with a bracket: in "[I] [vburst] pid 42 exited" vburst is a tag.
+    var defaultHeader = '^\\[\\s*([A-Za-z]+)\\s*\\]\\s+(?:([^\\s\\[]\\S*)\\s*)?((?:\\[[^\\]]*\\]\\s*)*)(.*)$';
     var defaultGroups = ['level', 'source', 'tags', 'message'];
     var groupNames = ['level', 'source', 'tags', 'message'];
     // key=value, then perhaps (Name). A value in double quotes may hold spaces.
@@ -71,7 +74,9 @@
                 if (this.groups[i] === 'level') {
                     read.level = value === '' ? '' : levelName(value);
                 } else if (this.groups[i] === 'source') {
-                    read.source = value;
+                    // "Broker:" is the source Broker.
+                    read.source = value.length > 1 && value.charAt(value.length - 1) === ':' ? value.slice(0, -1) :
+                        value;
                 } else if (this.groups[i] === 'tags') {
                     read.tags = readTags(value);
                 } else {
