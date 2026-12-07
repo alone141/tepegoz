@@ -876,6 +876,7 @@ browser.
     shows them. Tick the services to compare, or use All and None; a double-click on a name shows that one alone.
     A service's **Pop out** opens it in a tab of its own;
   - logs, the network manager, the service registry's dialog and recording logs;
+  - the Viewer, which merges the logs of several services and filters them (see [The Viewer](#the-viewer));
   - Activity, which lists everything done through the page.
 - **A name, not a password.** The page asks who you are, and records the name with every action, in Activity and
   in the manager's log ("Action by NAME from ADDRESS: ..."). The name is not checked. Whoever reaches the port can
@@ -895,6 +896,52 @@ browser.
   `ssh -L 16672:localhost:6672 MACHINE` and then `http://localhost:16672/`. It answers only to the machine's own
   names (see `Hosts` under [`Tepegoz`](#tepegoz)), and takes commands only from the page itself, not from a page of
   another site or of another port.
+
+### The Viewer
+
+The Viewer tab reads the journals of every service and of the manager, merged into one list by the time the
+journal gave each line, and narrows them with panels, rules and a search. It reads once a second, up to 10,000 lines
+at a time, and again at once when there were more, so it catches up with a busy service without losing lines. It
+starts with the newest 10,000 lines.
+
+- **Reading a line:** a line of the form `[LEVEL] Source [Tag][Tag] key=value (Name) ...` is read into its level,
+  source, tags (a path, `ZMQ > PubIntercept > TX`), key=value pairs, the name in brackets after a value, and its
+  message, the rest after the tags. A line of another form is kept as it is, without a level, unless the journal
+  gave it a priority of notice or worse. Another form can be read with a regular expression of your own, under
+  **Settings**.
+- **What it reads:** **Services...** picks the journals; by default every service and the manager (`tepegoz` in
+  the list). A change empties the list and reads again. **Pause** stops reading, **Resume** goes on where it
+  stopped.
+- **The list** follows the newest line while it is scrolled to the end; scrolled up, it stays where it is, and
+  **Back to the end** returns. It keeps at most 500,000 lines (**Settings**), the oldest leaving first, and draws
+  only the rows in sight. A click shows a line's fields under the list; the arrow keys, Page Up/Down, Home and
+  End move through it. WARN lines are yellow, ERROR red.
+- **Panels:** Services, Levels, Sources and Tags list what the lines hold, with a count each. Untick one to hide its
+  lines; something seen for the first time is shown. Hiding a tag hides the tags under it.
+- **Rules:** a field (line, message, service, source, tag, a key, a key's name, level), a comparison (`=`, `!=`,
+  contains, not contains, regex, `>`, `>=`, `<`, `<=`), a value and an action. **Hide** always wins; with a
+  **Show** rule, a line must match at least one; **Highlight** only colours. `>` and `<` compare numbers as numbers
+  (`0x10` included) and levels by severity. Rules can be switched off or removed.
+- **Search:** text without regard to case, or `/a regular expression/`. **Filter** hides what it does not find;
+  **Find** only marks it, and Enter goes to the next line found, Shift+Enter to the one before.
+- **WARN and above always shown** (on by default, the level can be changed): such lines ignore the panels, Show
+  rules and the search; only a Hide rule hides them. A line is shown when
+  `(its level is exempt OR (it passes the panels AND a Show rule, if any, AND the search)) AND no Hide rule matches`.
+- **Right-click a line** to hide its source or service, show only its source, hide one of its tags, make a Hide,
+  Show or Highlight rule from one of its keys or key names (`type = KeepAliveCommand`), **follow this corr** (a
+  Show rule for its `corr`, so a command and its answers show together; off without a `corr` or with 0), open it
+  in the event view, or copy the line or its message. A rule that is there already is not added again.
+- **Event view:** "when X came, what happened around it?". A query (a field, a comparison, a value) lists the
+  matching lines on the left; on the right are all lines within ±T ms (1000 by default) or ±N lines of the chosen
+  one, with each line's distance from it in ms. ▲ and ▼ go through the matches. **All matches** puts the
+  surroundings of every match in one list, overlapping ones joined. The surroundings are not filtered unless
+  **Apply the main filters** is ticked. A double click shows the line in the main list.
+- **Profiles:** the panels, rules, search, the exemption and the event view's query, saved under a name in this
+  browser. `*` after the name means changes not yet saved. The last one used comes back when the page opens.
+  **Export** saves a profile to a file (JSON, which can be edited by hand) and **Import** loads one.
+- **Open file...** reads a text file into the list instead of the journals: a recording from the Recording view
+  (`journalctl -o short-iso` lines, with or without fractions of a second), lines that begin with `HH:MM:SS.mmm`,
+  or any text. **Back to live** reads the journals again.
 
 ## Ports and network access
 

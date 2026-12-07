@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -264,6 +265,35 @@ std::string EntryLine(const std::string& cursor, const std::string& micros, cons
            R"(","_HOSTNAME":"box","SYSLOG_IDENTIFIER":"app","_PID":"10","MESSAGE":)" + message + "}\n";
 }
 
+// One line of a services read, as journalctl writes it with --output-fields: its cursor, its time, the fields
+// journalctl always adds, then @p fields.
+std::string ServicesLine(const std::string& cursor, const std::string& micros, const std::string& fields)
+{
+    return R"({"__CURSOR":")" + cursor + R"(","__REALTIME_TIMESTAMP":")" + micros +
+           R"(","__MONOTONIC_TIMESTAMP":"5","_BOOT_ID":"b0",)" + fields + "}\n";
+}
+
+// The _SYSTEMD_CGROUP field of a task of the manager in tepegoz.service.
+std::string TaskCgroup(const std::string& name)
+{
+    return R"("_SYSTEMD_CGROUP":")" + std::string{unit_parent} + "/task_" + name + "\"";
+}
+
+// The arguments of a services read of alpha and pm.
+std::vector<std::string> ServicesArgs(const std::string& lines)
+{
+    return {"_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_alpha",
+            "_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_pm",
+            "-n",
+            lines,
+            "--no-pager",
+            "--all",
+            "--quiet",
+            "-o",
+            "json",
+            "--output-fields=MESSAGE,PRIORITY,_PID,_SYSTEMD_CGROUP"};
+}
+
 void ExpectProblem(const httplib::Result& result, int status, const std::string& outcome, const std::string& error)
 {
     ASSERT_TRUE(result) << httplib::to_string(result.error());
@@ -366,14 +396,108 @@ TEST(LogAreaTest, JournalQueryThatCannotBeReadIsABadRequest)
         {{"kind", "pid"}, {"value", "-5"}},
         {{"kind", "manager"}, {"lines", "many"}},
         {{"kind", "manager"}, {"lines", "99999999999"}},
+        {{"kind", "services"}},
+        {{"kind", "services"}, {"value", ""}},
+        {{"kind", "services"}, {"value", ","}},
+        {{"kind", "services"}, {"value", ",alpha"}},
+        {{"kind", "services"}, {"value", "alpha,"}},
+        {{"kind", "services"}, {"value", "alpha,,pm"}},
+        {{"kind", "services"}, {"value", "alpha"}, {"lines", "-1"}},
     };
     for (const httplib::Params& query : queries)
     {
         ExpectProblem(fixture.Get("/api/journal", query), bad_request, "badRequest", "\"error\":\"");
     }
 
+    ExpectProblem(fixture.Get("/api/journal", {{"kind", "services"}, {"value", "alpha,,pm"}}), bad_request,
+                  "badRequest", "names as value, separated by single commas");
     // None of them reached journalctl.
     EXPECT_FALSE(fixture.folder.Has("args.txt"));
+}
+
+TEST(LogAreaTest, ServicesJournalNamesEachEntrysServiceAndLeavesOutItsTextAndCursor)
+{
+    LogFixture fixture{};
+    fixture.folder.Write("journal.txt",
+                         ServicesLine("c1", "1764500000000000",
+                                      R"("MESSAGE":"[INFO ] up","PRIORITY":"6","_PID":"12",)" + TaskCgroup("alpha")) +
+                             ServicesLine("c2", "1764500000000001",
+                                          R"("MESSAGE":"Started","PRIORITY":"5","_PID":"4242",)" + TaskCgroup("pm")) +
+                             ServicesLine("c3", "1764500000000002",
+                                          R"("MESSAGE":"q\"b","_SYSTEMD_CGROUP":"/system.slice/other.service")"));
+    ASSERT_TRUE(fixture.Started());
+
+    const httplib::Result result =
+        fixture.Get("/api/journal", {{"kind", "services"}, {"value", "alpha,pm"}, {"lines", "20"}});
+    ASSERT_TRUE(result) << httplib::to_string(result.error());
+    ASSERT_EQ(result->status, ok) << result->body;
+    EXPECT_EQ(result->get_header_value("Content-Type"), "application/json");
+    EXPECT_EQ(result->body,
+              R"({"entries":[)"
+              R"({"service":"alpha","pid":12,"timeUs":1764500000000000,"priority":6,"message":"[INFO ] up"},)"
+              R"({"service":"pm","pid":4242,"timeUs":1764500000000001,"priority":5,"message":"Started"},)"
+              R"({"service":null,"pid":null,"timeUs":1764500000000002,"priority":null,"message":"q\"b"}],)"
+              R"("cursor":"c3","full":false})");
+    EXPECT_EQ(fixture.folder.Lines("args.txt"), ServicesArgs("20"));
+}
+
+TEST(LogAreaTest, ServicesJournalIsFullWhenItHoldsTheLinesAsked)
+{
+    LogFixture fixture{};
+    const std::string first = ServicesLine("c1", "1764500000000000", R"("MESSAGE":"one",)" + TaskCgroup("alpha"));
+    const std::string second = ServicesLine("c2", "1764500000000001", R"("MESSAGE":"two",)" + TaskCgroup("pm"));
+    fixture.folder.Write("journal.txt", first + second);
+    ASSERT_TRUE(fixture.Started());
+
+    const auto fullFor = [&fixture](const std::string& lines)
+    {
+        const httplib::Result result =
+            fixture.Get("/api/journal", {{"kind", "services"}, {"value", "alpha,pm"}, {"lines", lines}});
+        EXPECT_TRUE(result && result->status == ok) << lines;
+        return result ? Field(Parsed(result->body), "full") : std::string{missing};
+    };
+
+    EXPECT_EQ(fullFor("2"), "true");
+    EXPECT_EQ(fullFor("3"), "false");
+
+    // The line count is clamped as the journal server clamps it: 0 asks for 1, and more than 10,000 for 10,000.
+    fixture.folder.Write("journal.txt", first);
+    EXPECT_EQ(fullFor("0"), "true");
+    EXPECT_EQ(fixture.folder.Lines("args.txt"), ServicesArgs("1"));
+    EXPECT_EQ(fullFor("50000"), "false");
+    EXPECT_EQ(fixture.folder.Lines("args.txt"), ServicesArgs(std::to_string(journal_server::max_services_lines)));
+}
+
+TEST(LogAreaTest, ServicesJournalWithoutNewEntriesKeepsTheCursorGiven)
+{
+    LogFixture fixture{};
+    ASSERT_TRUE(fixture.Started());
+
+    const httplib::Result result =
+        fixture.Get("/api/journal", {{"kind", "services"}, {"value", "alpha,pm"}, {"cursor", "c9"}});
+    ASSERT_TRUE(result) << httplib::to_string(result.error());
+    ASSERT_EQ(result->status, ok) << result->body;
+    EXPECT_EQ(result->body, "{\"entries\":[],\"cursor\":\"c9\",\"full\":false}");
+    // Without lines, the journal server's default.
+    std::vector<std::string> args = ServicesArgs(std::to_string(journal_server::default_lines));
+    args.push_back("--after-cursor=c9");
+    EXPECT_EQ(fixture.folder.Lines("args.txt"), args);
+}
+
+TEST(LogAreaTest, ServicesTheJournalServerRefusesAreABadGateway)
+{
+    LogFixture fixture{};
+    ASSERT_TRUE(fixture.Started());
+    ExpectProblem(fixture.Get("/api/journal", {{"kind", "services"}, {"value", "alpha,a/b"}}), bad_gateway, "refused",
+                  journal_server::Describe(journal_server::RequestCode::BadService));
+
+    std::string many{"s0"};
+    for (std::size_t i = 1; i <= journal_server::max_services; ++i)
+    {
+        many += ",s" + std::to_string(i);
+    }
+    ExpectProblem(fixture.Get("/api/journal", {{"kind", "services"}, {"value", many}}), bad_gateway, "refused",
+                  journal_server::Describe(journal_server::RequestCode::TooManyServices));
 }
 
 TEST(LogAreaTest, ReadingLogsNeedsNoNameAndRecordsNothing)

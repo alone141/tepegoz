@@ -532,6 +532,43 @@ TEST(JournalClientTest, LinesThatAreNotObjectsAreSkipped)
     EXPECT_TRUE(journal_client::ParseJournalJson("").empty());
 }
 
+TEST(JournalClientTest, ParsesPriorityAndCgroup)
+{
+    const journal_client::JournalEntry entry = OnlyEntry(
+        R"({"__CURSOR":"c","PRIORITY":"3","_SYSTEMD_CGROUP":"/system.slice/tepegoz.service/task_alpha","MESSAGE":"m"})");
+    EXPECT_EQ(entry.priority, 3);
+    EXPECT_EQ(entry.cgroup, "/system.slice/tepegoz.service/task_alpha");
+
+    const journal_client::JournalEntry bare = OnlyEntry(R"({"MESSAGE":"m"})");
+    EXPECT_FALSE(bare.priority.has_value());
+    EXPECT_EQ(bare.cgroup, "");
+}
+
+TEST(JournalClientTest, PriorityOutsideSyslogsIsLeftOut)
+{
+    for (const std::string priority : {R"("8")", R"("-1")", R"("x")", R"("")", "null", R"(["6"])"})
+    {
+        EXPECT_FALSE(OnlyEntry(R"({"PRIORITY":)" + priority + R"(,"MESSAGE":"m"})").priority.has_value()) << priority;
+    }
+
+    EXPECT_EQ(OnlyEntry(R"({"PRIORITY":"0","MESSAGE":"m"})").priority, 0);
+    EXPECT_EQ(OnlyEntry(R"({"PRIORITY":" 6 ","MESSAGE":"m"})").priority, 6);
+    EXPECT_EQ(OnlyEntry(R"({"PRIORITY":7,"MESSAGE":"m"})").priority, 7);
+}
+
+TEST(JournalClientTest, ServiceIsTheTaskInTheCgroupsLastComponent)
+{
+    EXPECT_EQ(journal_client::ServiceOfCgroup("/system.slice/tepegoz.service/task_alpha"), "alpha");
+    EXPECT_EQ(journal_client::ServiceOfCgroup("/system.slice/tepegoz.service/task_pm"), "pm");
+    EXPECT_EQ(journal_client::ServiceOfCgroup("/task_sensor_fusion"), "sensor_fusion");
+    for (const std::string cgroup : {"", "/", "/system.slice/tepegoz.service", "/system.slice/tepegoz.service/task_",
+                                     "/system.slice/tepegoz.service/task_alpha/", "/a/task_alpha/worker", "/a/mytask_b",
+                                     "/a/Task_b"})
+    {
+        EXPECT_FALSE(journal_client::ServiceOfCgroup(cgroup).has_value()) << cgroup;
+    }
+}
+
 TEST(JournalClientTest, ParsesMembersPayload)
 {
     ExpectSameCgroups(journal_client::ParseMembers(fake_members),
@@ -621,6 +658,43 @@ TEST(JournalClientTest, ReadsJournalAfterCursor)
     EXPECT_EQ(Lines(folder.Read("args.txt")),
               (std::vector<std::string>{"_PID=1234", "-n", "1000", "--no-pager", "--all", "--quiet", "-o", "json",
                                         "--after-cursor=s=abc;i=1f"}));
+}
+
+TEST(JournalClientTest, ReadsServicesJournal)
+{
+    const ScriptFolder folder{};
+    const std::string journalctl = folder.Add("journalctl",
+        "printf '%s\\n' \"$@\" > \"$(dirname \"$0\")/args.txt\"\n"
+        "cat <<'EOF'\n"
+        R"({"__CURSOR":"c1","__REALTIME_TIMESTAMP":"1764500000000000","_BOOT_ID":"b","MESSAGE":"[INFO ] up",)"
+        R"("PRIORITY":"6","_PID":"10","_SYSTEMD_CGROUP":"/system.slice/tepegoz.service/task_alpha"})"
+        "\n"
+        R"({"__CURSOR":"c2","__REALTIME_TIMESTAMP":"1764500000000001","_BOOT_ID":"b","MESSAGE":"Started",)"
+        R"("PRIORITY":"5","_PID":"4242","_SYSTEMD_CGROUP":"/system.slice/tepegoz.service/task_pm"})"
+        "\n"
+        "EOF\n");
+    journal_server::JournalServer server = Started(journalctl, "systemctl");
+    const journal_client::JournalClient client{server.BoundEndpoint()};
+
+    std::string out{};
+    ASSERT_EQ(client.ReadJournal(Request(journal_server::TargetKind::Services, "alpha,pm", 20000, "c0"), out),
+              journal_client::AnswerCode::Ok)
+        << out;
+    const std::vector<journal_client::JournalEntry> entries = journal_client::ParseJournalJson(out);
+    ASSERT_EQ(entries.size(), 2U);
+    EXPECT_EQ(entries[0].message, "[INFO ] up");
+    EXPECT_EQ(entries[0].priority, 6);
+    EXPECT_EQ(entries[0].pid, 10);
+    EXPECT_EQ(journal_client::ServiceOfCgroup(entries[0].cgroup), "alpha");
+    EXPECT_EQ(entries[1].realtimeUs, 1764500000000001);
+    EXPECT_EQ(entries[1].priority, 5);
+    EXPECT_EQ(journal_client::ServiceOfCgroup(entries[1].cgroup), "pm");
+    EXPECT_EQ(Lines(folder.Read("args.txt")),
+              (std::vector<std::string>{"_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_alpha",
+                                        "_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_pm", "-n",
+                                        std::to_string(journal_server::max_services_lines), "--no-pager", "--all",
+                                        "--quiet", "-o", "json", "--output-fields=MESSAGE,PRIORITY,_PID,_SYSTEMD_CGROUP",
+                                        "--after-cursor=c0"}));
 }
 
 TEST(JournalClientTest, ReadsUnitStatus)

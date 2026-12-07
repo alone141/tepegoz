@@ -48,6 +48,10 @@ struct JournalEntry
     std::int64_t realtimeUs = 0;
     // The line journalctl -o short-iso shows for it, such as "2026-11-30T10:15:02 host ident[42]: message".
     std::string text;
+    // PRIORITY, from 0 (emerg) to 7 (debug); empty when the entry has none, or it is not one of those.
+    std::optional<int> priority;
+    // _SYSTEMD_CGROUP, such as /system.slice/tepegoz.service/task_alpha; empty without one.
+    std::string cgroup;
 };
 
 /**
@@ -56,6 +60,14 @@ struct JournalEntry
  * @return The entries, in order. The timestamps of their texts are in this process's local time.
  */
 std::vector<JournalEntry> ParseJournalJson(std::string_view text);
+
+/**
+ * @brief Name the service, or the manager, whose cgroup an entry came from.
+ * @param cgroup The entry's _SYSTEMD_CGROUP, such as /system.slice/tepegoz.service/task_alpha.
+ * @return The name after task_ in the cgroup's last component: a service's ProcessName, or "pm" for the manager's
+ *         own task_pm. std::nullopt for any other cgroup.
+ */
+std::optional<std::string> ServiceOfCgroup(std::string_view cgroup);
 
 /**
  * @brief Read the payload of a "members" reply, as journal_server::FormatServiceCgroups() writes it.

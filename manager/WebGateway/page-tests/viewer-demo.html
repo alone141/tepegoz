@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viewer demo</title>
+<!-- The page's frame and its Viewer view, with viewer-demo.js standing in for the gateway. Serve the WebGateway
+     folder over HTTP (for example python3 -m http.server) and open page-tests/viewer-demo.html. -->
+<link rel="stylesheet" href="../page/goz.css">
+<link rel="stylesheet" href="../page/viewer.css">
+</head>
+<body>
+<div class="bar">
+    <header class="top">
+        <div class="title">
+            <h1>Tepegöz viewer demo</h1>
+            <p id="summary" class="summary">Generated lines, no manager</p>
+        </div>
+        <div class="user" id="user" hidden>
+            <span class="user-label">You are</span>
+            <span id="user-name" class="user-name"></span>
+            <button type="button" id="user-change" class="link">Change</button>
+        </div>
+    </header>
+    <nav id="views" class="views" aria-label="Views"></nav>
+</div>
+<div class="content">
+    <p id="notice" class="notice" role="status" hidden></p>
+    <main id="main"></main>
+</div>
+<div id="name-box" class="overlay" hidden>
+    <form id="name-form" class="name-form" novalidate>
+        <h2>Who is this?</h2>
+        <label for="name-input">Your name</label>
+        <input id="name-input" name="name" type="text">
+        <p id="name-problem" class="problem" hidden></p>
+        <div class="form-buttons">
+            <button type="button" id="name-cancel" class="secondary" hidden>Cancel</button>
+            <button type="submit" class="primary">Continue</button>
+        </div>
+    </form>
+</div>
+<script src="viewer-demo.js"></script>
+<script src="../page/app.js"></script>
+<script src="../page/viewer-core.js"></script>
+<script src="../page/viewer.js"></script>
+<script src="../page/viewer-events.js"></script>
+</body>
+</html>

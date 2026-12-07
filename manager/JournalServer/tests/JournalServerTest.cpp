@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <csignal>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -12,6 +13,7 @@
 #include <string>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 #include <zmq.hpp>
 #include <zmq_addon.hpp>
@@ -34,12 +36,38 @@ std::vector<std::string> Tail(std::vector<std::string> args)
     return args;
 }
 
+// The arguments of a "services" read end with the fields it keeps.
+std::vector<std::string> ServicesTail(std::vector<std::string> args)
+{
+    args = Tail(std::move(args));
+    args.push_back("--output-fields=MESSAGE,PRIORITY,_PID,_SYSTEMD_CGROUP");
+    return args;
+}
+
+// n names: s0,s1,...
+std::string NameList(std::size_t n)
+{
+    std::string list{};
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        list += (i == 0 ? "s" : ",s") + std::to_string(i);
+    }
+
+    return list;
+}
+
 journal_server::JournalRequest Request(journal_server::TargetKind kind, std::string value)
 {
     journal_server::JournalRequest request{};
     request.kind = kind;
     request.value = std::move(value);
     return request;
+}
+
+// The arguments of a "services" read of @p list, by a manager in tepegoz.service.
+journal_server::RequestCode BuildServices(const std::string& list, std::vector<std::string>& args)
+{
+    return journal_server::BuildJournalArgs(Request(journal_server::TargetKind::Services, list), unit_identity, args);
 }
 
 // A folder of stand-in programs, removed with the test.
@@ -339,6 +367,101 @@ TEST(JournalServerTest, BadCursorsAreRefused)
     }
 }
 
+TEST(JournalServerTest, ParseReadsServicesKind)
+{
+    journal_server::JournalRequest request{};
+    ASSERT_EQ(journal_server::ParseJournalRequest({"journal", "services", "alpha,beta,pm", "5000", "s=1"}, request),
+              journal_server::RequestCode::Ok);
+    EXPECT_EQ(request.kind, journal_server::TargetKind::Services);
+    EXPECT_EQ(request.value, "alpha,beta,pm");
+    EXPECT_EQ(request.lines, 5000);
+    EXPECT_EQ(request.afterCursor, "s=1");
+}
+
+TEST(JournalServerTest, ServicesJournalMatchesEachTaskCgroup)
+{
+    std::vector<std::string> args{};
+    ASSERT_EQ(BuildServices("alpha,beta", args), journal_server::RequestCode::Ok);
+    EXPECT_EQ(args, ServicesTail({"_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_alpha",
+                                  "_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_beta", "-n", "50"}));
+}
+
+TEST(JournalServerTest, ServicesJournalReadsPmAsTheManagersCgroup)
+{
+    std::vector<std::string> args{};
+    ASSERT_EQ(BuildServices("pm,alpha", args), journal_server::RequestCode::Ok);
+    EXPECT_EQ(args, ServicesTail({"_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_pm",
+                                  "_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_alpha", "-n", "50"}));
+
+    ASSERT_EQ(journal_server::BuildJournalArgs(Request(journal_server::TargetKind::Services, "pm"),
+                                               journal_server::IdentityFromCgroup("/", 1), args),
+              journal_server::RequestCode::Ok);
+    EXPECT_EQ(args.front(), "_SYSTEMD_CGROUP=/task_pm");
+}
+
+TEST(JournalServerTest, ServicesJournalRefusesEmptyNames)
+{
+    for (const std::string list : {"", ",", "alpha,", ",alpha", "alpha,,beta"})
+    {
+        std::vector<std::string> args{};
+        EXPECT_EQ(BuildServices(list, args), journal_server::RequestCode::EmptyServiceName) << list;
+    }
+}
+
+TEST(JournalServerTest, ServicesJournalRefusesBadNames)
+{
+    const std::vector<std::string> lists{"alpha,a/b", "..", "pm,.", "alpha,line\nbreak", "a," + std::string(64, 'x')};
+    for (const std::string& list : lists)
+    {
+        std::vector<std::string> args{};
+        EXPECT_EQ(BuildServices(list, args), journal_server::RequestCode::BadService) << list;
+    }
+}
+
+TEST(JournalServerTest, ServicesJournalListsAtMostMaxServices)
+{
+    std::vector<std::string> args{};
+    ASSERT_EQ(BuildServices(NameList(journal_server::max_services), args), journal_server::RequestCode::Ok);
+    ASSERT_GT(args.size(), journal_server::max_services);
+    const std::size_t last = journal_server::max_services - 1;
+    EXPECT_EQ(args[last], "_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_s" + std::to_string(last));
+    EXPECT_EQ(args[last + 1], "-n");
+
+    EXPECT_EQ(BuildServices(NameList(journal_server::max_services + 1), args),
+              journal_server::RequestCode::TooManyServices);
+}
+
+TEST(JournalServerTest, ServicesLineCountIsClampedToItsOwnMaximum)
+{
+    journal_server::JournalRequest request = Request(journal_server::TargetKind::Services, "alpha");
+    std::vector<std::string> args{};
+    request.lines = 0;
+    ASSERT_EQ(journal_server::BuildJournalArgs(request, unit_identity, args), journal_server::RequestCode::Ok);
+    EXPECT_EQ(args[2], "1");
+    request.lines = 5000;
+    ASSERT_EQ(journal_server::BuildJournalArgs(request, unit_identity, args), journal_server::RequestCode::Ok);
+    EXPECT_EQ(args[2], "5000");
+    request.lines = 20000;
+    ASSERT_EQ(journal_server::BuildJournalArgs(request, unit_identity, args), journal_server::RequestCode::Ok);
+    EXPECT_EQ(args[2], std::to_string(journal_server::max_services_lines));
+}
+
+TEST(JournalServerTest, ServicesCursorIsPassedOnAfterTheFields)
+{
+    journal_server::JournalRequest request = Request(journal_server::TargetKind::Services, "alpha,pm");
+    request.afterCursor = "s=abc;i=1f;b=2;m=3;t=4;x=5";
+    std::vector<std::string> args{};
+    ASSERT_EQ(journal_server::BuildJournalArgs(request, unit_identity, args), journal_server::RequestCode::Ok);
+    std::vector<std::string> expected = ServicesTail({"_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_alpha",
+                                                      "_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_pm", "-n",
+                                                      "50"});
+    expected.push_back("--after-cursor=s=abc;i=1f;b=2;m=3;t=4;x=5");
+    EXPECT_EQ(args, expected);
+
+    request.afterCursor = "s=1 i=2";
+    EXPECT_EQ(journal_server::BuildJournalArgs(request, unit_identity, args), journal_server::RequestCode::BadCursor);
+}
+
 TEST(JournalServerTest, UnitStatusArguments)
 {
     std::vector<std::string> args{};
@@ -352,7 +475,8 @@ TEST(JournalServerTest, EveryCodeIsDescribed)
 {
     for (const journal_server::RequestCode code :
          {journal_server::RequestCode::UnknownRequest, journal_server::RequestCode::UnknownKind,
-          journal_server::RequestCode::BadService, journal_server::RequestCode::BadPid,
+          journal_server::RequestCode::BadService, journal_server::RequestCode::EmptyServiceName,
+          journal_server::RequestCode::TooManyServices, journal_server::RequestCode::BadPid,
           journal_server::RequestCode::BadLines, journal_server::RequestCode::BadCursor,
           journal_server::RequestCode::NoUnit})
     {
@@ -507,6 +631,42 @@ TEST(JournalServerTest, ServerRefusesBadRequestWithoutRunning)
     EXPECT_FALSE(folder.Has("ran"));
 }
 
+TEST(JournalServerTest, ServerRunsOneJournalctlForServices)
+{
+    const ScriptFolder folder{};
+    const std::string journalctl = folder.Add("journalctl",
+        "printf '%s\\n' \"$@\" > \"$(dirname \"$0\")/args.txt\"\n"
+        "echo '{\"MESSAGE\":\"one\",\"_PID\":\"10\",\"__CURSOR\":\"c1\"}'\n");
+    journal_server::JournalServer server = Started(journalctl, "systemctl");
+    Client client{server.BoundEndpoint()};
+
+    const std::vector<std::string> reply = client.Ask({"journal", "services", "alpha,pm", "20000", "c0"});
+    ASSERT_EQ(reply.size(), 2U);
+    EXPECT_EQ(reply[0], "ok");
+    EXPECT_EQ(Lines(reply[1]).size(), 1U);
+    EXPECT_EQ(Lines(folder.Read("args.txt")),
+              (std::vector<std::string>{"_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_alpha",
+                                        "_SYSTEMD_CGROUP=/system.slice/tepegoz.service/task_pm", "-n", "10000",
+                                        "--no-pager", "--all", "--quiet", "-o", "json",
+                                        "--output-fields=MESSAGE,PRIORITY,_PID,_SYSTEMD_CGROUP", "--after-cursor=c0"}));
+}
+
+TEST(JournalServerTest, ServerRefusesBadServicesWithoutRunning)
+{
+    const ScriptFolder folder{};
+    const std::string journalctl = folder.Add("journalctl", "touch \"$(dirname \"$0\")/ran\"\n");
+    journal_server::JournalServer server = Started(journalctl, "systemctl");
+    Client client{server.BoundEndpoint()};
+    EXPECT_EQ(client.Ask({"journal", "services", "alpha,,pm"}),
+              (std::vector<std::string>{"error", journal_server::Describe(journal_server::RequestCode::EmptyServiceName)}));
+    EXPECT_EQ(client.Ask({"journal", "services", "alpha,a/b"}), (std::vector<std::string>{"error", "bad service name"}));
+    EXPECT_EQ(client.Ask({"journal", "services", NameList(journal_server::max_services + 1)}),
+              (std::vector<std::string>{"error", journal_server::Describe(journal_server::RequestCode::TooManyServices)}));
+    EXPECT_EQ(client.Ask({"journal", "everyone"}),
+              (std::vector<std::string>{"error", "unknown journal target; use manager, service, pid or services"}));
+    EXPECT_FALSE(folder.Has("ran"));
+}
+
 TEST(JournalServerTest, ServerReportsMissingProgram)
 {
     journal_server::JournalServer server = Started("/nonexistent/journalctl", "systemctl");
@@ -575,6 +735,21 @@ TEST(JournalServerTest, ServerCutsOversizedOutputAtLastLine)
     EXPECT_EQ(reply[0], "ok");
     EXPECT_LE(reply[1].size(), journal_server::max_output_bytes);
     EXPECT_GT(reply[1].size(), journal_server::max_output_bytes / 2);
+    EXPECT_EQ(reply[1].back(), '\n');
+}
+
+TEST(JournalServerTest, ServicesReadKeepsMoreOutputBeforeItIsCut)
+{
+    const ScriptFolder folder{};
+    const std::string journalctl = folder.Add("journalctl", "yes '{\"MESSAGE\":\"0123456789\"}' | head -c 20000000\n");
+    journal_server::JournalServer server = Started(journalctl, "systemctl");
+    Client client{server.BoundEndpoint()};
+    const std::vector<std::string> reply = client.Ask({"journal", "services", "alpha,pm"});
+    ASSERT_EQ(reply.size(), 2U);
+    EXPECT_EQ(reply[0], "ok");
+    EXPECT_LE(reply[1].size(), journal_server::max_services_output_bytes);
+    EXPECT_GT(reply[1].size(), journal_server::max_services_output_bytes / 2);
+    EXPECT_GT(reply[1].size(), journal_server::max_output_bytes);
     EXPECT_EQ(reply[1].back(), '\n');
 }
 

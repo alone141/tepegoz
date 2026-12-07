@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Viewer core tests</title>
+<style>
+body { font: 14px/1.4 monospace; margin: 16px; background: #fff; color: #111; }
+.pass { color: #1b7f2a; }
+.fail { color: #b00020; font-weight: bold; }
+#summary { font-size: 16px; font-weight: bold; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<!-- The log viewer's core, checked without a server: open this file in a browser. The page's other files are not
+     needed. There is no Node on the build machines, so these run here. -->
+<div id="summary">Running...</div>
+<div id="results"></div>
+<script src="../page/viewer-core.js"></script>
+<script>
+(function () {
+    'use strict';
+    var V = window.GozViewer;
+    var results = document.getElementById('results');
+    var passed = 0;
+    var failed = 0;
+    var current = '';
+
+    function report(ok, text) {
+        var line = document.createElement('div');
+        line.className = ok ? 'pass' : 'fail';
+        line.textContent = (ok ? 'ok   ' : 'FAIL ') + current + ': ' + text;
+        results.appendChild(line);
+        if (ok) { passed += 1; } else { failed += 1; }
+    }
+
+    function eq(actual, expected, what) {
+        var a = JSON.stringify(actual);
+        var e = JSON.stringify(expected);
+        report(a === e, what + (a === e ? '' : ' -- expected ' + e + ', got ' + a));
+    }
+
+    function test(name, body) {
+        current = name;
+        try {
+            body();
+        } catch (e) {
+            report(false, 'threw ' + e + (e.stack ? '\n' + e.stack : ''));
+        }
+    }
+
+    var parser = V.makeParser(null).parser;
+    var sample = '[INFO ] InterceptListSenderProcessor [ZMQ][PubIntercept][TX] type=11 (InterceptList) corr=0';
+
+    function storeOf(lines, capacity) {
+        var store = new V.Store(capacity || 100);
+        lines.forEach(function (line, index) {
+            var text = typeof line === 'string' ? line : line.text;
+            var entry = {timeUs: (index + 1) * 1000, service: line.service || 'svc', pid: 1, text: text};
+            store.add(entry, parser.parse(text, typeof line === 'string' ? null : line.priority));
+        });
+        return store;
+    }
+
+    function shown(store, state) {
+        var view = V.compileView(store, state);
+        var list = [];
+        for (var seq = store.oldest(); seq < store.next; seq += 1) {
+            if (view.visible(seq)) { list.push(seq); }
+        }
+        return list;
+    }
+
+    test('ParsesTheSampleLine', function () {
+        var read = parser.parse(sample, 6);
+        eq(read.level, 'INFO', 'level');
+        eq(read.source, 'InterceptListSenderProcessor', 'source');
+        eq(read.tags, ['ZMQ', 'PubIntercept', 'TX'], 'tags');
+        eq(read.pairs, ['type', '11', 'InterceptList', 'corr', '0', ''], 'pairs');
+        eq(read.message, 'type=11 (InterceptList) corr=0', 'message');
+    });
+
+    test('LevelWordsAreNormalized', function () {
+        eq(parser.parse('[WARNING] A b', null).level, 'WARN', 'WARNING');
+        eq(parser.parse('[err] A b', null).level, 'ERROR', 'err');
+        eq(parser.parse('[Debug] A b', null).level, 'DEBUG', 'Debug');
+        eq(V.levelRank('WARN') < V.levelRank('ERROR'), true, 'WARN below ERROR');
+    });
+
+    test('TagsMayBeApartOrMissing', function () {
+        eq(parser.parse('[INFO ] Src [A] [B] x=1', null).tags, ['A', 'B'], 'apart');
+        var read = parser.parse('[WARN ] Src something happened', null);
+        eq(read.tags, [], 'none');
+        eq(read.message, 'something happened', 'message without tags');
+        eq(read.pairs, null, 'no pairs');
+    });
+
+    test('ALineOfAnotherFormIsKeptAsPlainText', function () {
+        var read = parser.parse('Starting server on port 9000', 6);
+        eq(read.level, '', 'no level from priority 6');
+        eq(read.source, '', 'no source');
+        eq(read.tags, [], 'no tags');
+        eq(read.message, 'Starting server on port 9000', 'message is the line');
+        eq(parser.parse('disk almost full', 4).level, 'WARN', 'priority 4 gives WARN');
+        eq(parser.parse('crashed', 2).level, 'CRITICAL', 'priority 2 gives CRITICAL');
+    });
+
+    test('PairsTakeQuotedValuesAndSkipPunctuation', function () {
+        var read = parser.parse('[INFO ] S [T] name="two words", n=5; flag=on', null);
+        eq(read.pairs, ['name', 'two words', '', 'n', '5', '', 'flag', 'on', ''], 'pairs');
+    });
+
+    test('ACustomHeaderReadsItsGroups', function () {
+        var made = V.makeParser({header: '^(\\w+)\\|(\\w+)\\|(.*)$', groups: ['source', 'level', 'message']});
+        eq(made.problem, '', 'no problem');
+        var read = made.parser.parse('Engine|error|failed to start k=v', null);
+        eq([read.source, read.level, read.message], ['Engine', 'ERROR', 'failed to start k=v'], 'fields');
+        eq(V.makeParser({header: '(', groups: []}).parser, null, 'bad regex refused');
+        eq(V.makeParser({header: '(a)', groups: ['when']}).parser, null, 'unknown group refused');
+    });
+
+    test('TheStoreDropsTheOldestAndKeepsCounts', function () {
+        var store = storeOf(['[INFO ] A [X] a=1', '[WARN ] B [X][Y] a=2', '[INFO ] A [Z] a=3', 'plain'], 3);
+        eq(store.count, 3, 'count');
+        eq(store.oldest(), 1, 'oldest seq');
+        eq(store.has(0), false, 'first line gone');
+        eq(store.line(1), '[WARN ] B [X][Y] a=2', 'line 1');
+        eq(store.levelCount[store.levels.index.get('INFO')], 1, 'INFO count after eviction');
+        eq(store.sourceCount[store.sources.index.get('A')], 1, 'A count');
+        eq(store.tagCount[store.tags.find('X')], 1, 'X subtree count');
+        eq(store.tagCount[store.tags.find('X > Y')], 1, 'X > Y count');
+        eq(store.tagCount[0], 3, 'root counts every line');
+        eq(store.message(1), 'a=2', 'message');
+        eq(store.pairList(1), [{key: 'a', value: '2', name: ''}], 'pairs');
+        eq(store.pair(2, 'a'), {value: '3', name: ''}, 'pair');
+        eq(store.tagPath(1), 'X > Y', 'tag path');
+    });
+
+    test('TheStoreFindsALineByTime', function () {
+        var store = storeOf(['a', 'b', 'c', 'd', 'e']);
+        eq(store.lastAtOrBefore(3500, 0, 4), 2, '3.5 ms -> seq 2');
+        eq(store.lastAtOrBefore(500, 0, 4), -1, 'before every line');
+        eq(store.lastAtOrBefore(99999, 0, 4), 4, 'after every line');
+    });
+
+    test('ConditionsCompare', function () {
+        var store = storeOf([sample, '[ERROR] Other [ZMQ] type=12 (KeepAliveCommand) corr=7 size=0x10']);
+        function test1(condition, seq) {
+            return V.compileCondition(condition).test(store, seq);
+        }
+        eq(test1({field: 'keyName', key: 'type', op: '=', value: 'KeepAliveCommand'}, 1), true, 'keyName =');
+        eq(test1({field: 'key', key: 'type', op: '=', value: '11'}, 0), true, 'key =');
+        eq(test1({field: 'key', key: 'corr', op: '>', value: '5'}, 1), true, 'numeric >');
+        eq(test1({field: 'key', key: 'corr', op: '>', value: '5'}, 0), false, 'numeric > false');
+        eq(test1({field: 'key', key: 'size', op: '>=', value: '16'}, 1), true, 'hex number');
+        eq(test1({field: 'key', key: 'missing', op: '!=', value: 'x'}, 0), false, 'missing key never matches');
+        eq(test1({field: 'level', op: '>=', value: 'warn'}, 1), true, 'level by rank');
+        eq(test1({field: 'level', op: '>=', value: 'warning'}, 0), false, 'INFO below WARN');
+        eq(test1({field: 'tag', op: '=', value: 'PubIntercept'}, 0), true, 'tag by label');
+        eq(test1({field: 'tag', op: '=', value: 'ZMQ > PubIntercept'}, 0), true, 'tag by path');
+        eq(test1({field: 'tag', op: '!=', value: 'PubIntercept'}, 1), true, 'tag != on another path');
+        eq(test1({field: 'message', op: 'contains', value: 'INTERCEPT'}, 0), true, 'contains ignores case');
+        eq(test1({field: 'line', op: 'not contains', value: 'corr'}, 0), false, 'not contains');
+        eq(test1({field: 'source', op: 'regex', value: '^Inter.*Processor$'}, 0), true, 'regex');
+        eq(V.compileCondition({field: 'line', op: 'regex', value: '('}).test, null, 'bad regex refused');
+        eq(V.compileCondition({field: 'key', op: '=', value: '1'}).test, null, 'key needs a name');
+    });
+
+    test('WarnAndAboveStayShown', function () {
+        var store = storeOf(['[INFO ] A [X] corr=1', '[WARN ] A [X] corr=2', '[ERROR] B [Y] corr=3', 'plain']);
+        var state = V.defaultState();
+        state.hidden.sources = ['A', 'B'];
+        eq(shown(store, state), [1, 2, 3], 'panels do not hide WARN and ERROR');
+        state.search.text = 'nothing like this';
+        eq(shown(store, state), [1, 2], 'the search does not hide them either');
+        state.rules.push({field: 'key', key: 'corr', op: '=', value: '3', action: 'hide'});
+        eq(shown(store, state), [1], 'a Hide rule does');
+        state.exempt.enabled = false;
+        eq(shown(store, state), [], 'without the exemption');
+    });
+
+    test('ShowRulesAndSearchNarrow', function () {
+        var store = storeOf(['[INFO ] A [X] corr=1', '[INFO ] B [X] corr=2', '[DEBUG] A [Y] corr=1 extra']);
+        var state = V.defaultState();
+        state.rules.push({field: 'key', key: 'corr', op: '=', value: '1', action: 'show'});
+        eq(shown(store, state), [0, 2], 'show corr=1');
+        state.search.text = 'extra';
+        eq(shown(store, state), [2], 'and the search');
+        state.search.mode = 'find';
+        eq(shown(store, state), [0, 2], 'find mode only marks');
+        eq(V.compileView(store, state).found(2), true, 'found');
+        state.rules[0].enabled = false;
+        eq(shown(store, state).length, 3, 'a rule switched off');
+    });
+
+    test('PanelsHideByNameAndTagSubtree', function () {
+        var store = storeOf([
+            {text: '[INFO ] A [ZMQ][Pub] x=1', service: 's1'},
+            {text: '[INFO ] A [ZMQ] x=1', service: 's2'},
+            {text: '[INFO ] A [HTTP] x=1', service: 's1'},
+            {text: 'plain', service: 's1'}
+        ]);
+        var state = V.defaultState();
+        state.hidden.tags = ['ZMQ'];
+        eq(shown(store, state), [2, 3], 'hiding ZMQ hides its subtree');
+        state.hidden.tags = ['ZMQ > Pub'];
+        eq(shown(store, state), [1, 2, 3], 'hiding a child keeps the parent');
+        state.hidden.tags = [''];
+        eq(shown(store, state), [0, 1, 2], '"" hides lines without tags');
+        state.hidden.tags = [];
+        state.hidden.services = ['s1'];
+        eq(shown(store, state), [1], 'service panel');
+        state.hidden.services = [];
+        state.hidden.levels = [''];
+        eq(shown(store, state), [0, 1, 2], 'lines without a level');
+    });
+
+    test('HighlightsTakeTheFirstMatchingRule', function () {
+        var store = storeOf(['[INFO ] A [X] corr=1']);
+        var state = V.defaultState();
+        state.rules.push({field: 'source', op: '=', value: 'A', action: 'highlight', colour: 'red'});
+        state.rules.push({field: 'key', key: 'corr', op: '=', value: '1', action: 'highlight', colour: 'blue'});
+        eq(V.compileView(store, state).highlight(0).colour, 'red', 'first rule');
+    });
+
+    test('ARuleIsNotAddedTwice', function () {
+        var rules = [];
+        var rule = {field: 'key', key: 'corr', op: '=', value: '7', action: 'show'};
+        eq(V.addRule(rules, rule), true, 'added');
+        eq(V.addRule(rules, rule), false, 'not again');
+        rules[0].enabled = false;
+        eq(V.addRule(rules, rule), true, 'switched on again');
+        eq(rules.length, 1, 'one rule');
+    });
+
+    test('ProfilesRoundTrip', function () {
+        var state = V.defaultState();
+        state.hidden.sources = ['A'];
+        state.rules.push({field: 'level', key: '', op: '>=', value: 'WARN', action: 'highlight', enabled: true,
+                          colour: '#ff0'});
+        state.search = {text: 'x', mode: 'find'};
+        state.exempt = {enabled: false, level: 'ERROR'};
+        state.events.ms = 500;
+        var back = V.stateFromProfile(JSON.parse(V.profileText(state)));
+        eq(back.problems, [], 'no problems');
+        eq(back.state, state, 'same state');
+    });
+
+    test('AProfileWithBadPartsKeepsTheRest', function () {
+        var read = V.stateFromProfile({rules: [{field: 'nope', op: '=', value: 1, action: 'hide'},
+                                               {field: 'line', op: '=', value: 'x'},
+                                               {field: 'line', op: '=', value: 5, action: 'hide'}],
+                                       search: {text: 7}, exempt: {level: 'bogus'}});
+        eq(read.problems.length, 2, 'two problems');
+        eq(read.state.rules.length, 1, 'one rule kept');
+        eq(read.state.rules[0].value, '5', 'value as text');
+        eq(read.state.search.text, '', 'bad search text');
+        eq(read.state.exempt.level, 'WARN', 'bad level kept default');
+        eq(V.stateFromProfile('text').problems.length, 1, 'not an object');
+    });
+
+    test('FileLinesOfTheJournalAndOfLogviewer', function () {
+        var line = V.fileLine('2026-12-01T14:11:55+0300 host svc[42]: [INFO ] A [X] k=v', 0, 0);
+        eq([line.service, line.pid, line.text], ['svc', 42, '[INFO ] A [X] k=v'], 'journal line');
+        eq(line.timeUs, Date.UTC(2026, 11, 1, 11, 11, 55) * 1000, 'its time, from +0300');
+        var precise = V.fileLine('2026-12-01T14:11:55.123456+03:00 host svc: text', 0, 0);
+        eq(precise.timeUs, Date.UTC(2026, 11, 1, 11, 11, 55) * 1000 + 123456, 'fractions');
+        eq(precise.pid, 0, 'no pid');
+        var day = new Date(2026, 11, 1).getTime();
+        var clock = V.fileLine('14:11:55.250 [WARN ] A x', day, 0);
+        eq(clock.timeUs, (day + ((14 * 60 + 11) * 60 + 55) * 1000 + 250) * 1000, 'clock line');
+        eq(clock.text, '[WARN ] A x', 'clock text');
+        eq(V.fileLine('anything else', day, 42).timeUs, 42, 'keeps the time before');
+        var recorded = V.fileLine('2026-12-01T14:11:55 host svc[42]: [INFO ] A [X] k=v', 0, 0);
+        eq([recorded.service, recorded.pid, recorded.text], ['svc', 42, '[INFO ] A [X] k=v'], 'recorder line');
+        eq(recorded.timeUs, new Date(2026, 11, 1, 14, 11, 55).getTime() * 1000, 'local time without a zone');
+        var noHost = V.fileLine('2026-12-01T14:11:55 svc[42]: [WARN ] A x', 0, 0);
+        eq([noHost.service, noHost.pid, noHost.text], ['svc', 42, '[WARN ] A x'], 'recorder line without a host');
+    });
+
+    test('ClockText', function () {
+        var ms = new Date(2026, 11, 1, 9, 5, 7, 45).getTime();
+        eq(V.clockText(ms * 1000 + 999), '09:05:07.045', 'HH:MM:SS.mmm');
+    });
+
+    test('FiveHundredThousandLines', function () {
+        var started = Date.now();
+        var store = new V.Store(500000);
+        var sources = ['InterceptListSenderProcessor', 'KeepAliveHandler', 'TrackFusion', 'RadarBridge'];
+        for (var i = 0; i < 520000; i += 1) {
+            var text = '[' + (i % 50 === 0 ? 'WARN ' : 'INFO ') + '] ' + sources[i % 4] +
+                ' [ZMQ][PubIntercept][' + (i % 2 ? 'TX' : 'RX') + '] type=' + (i % 13) +
+                ' (InterceptList) corr=' + (i % 1000) + ' seq=' + i;
+            store.add({timeUs: 1764500000000000 + i * 1000, service: 's' + (i % 5), pid: 100 + (i % 5), text: text},
+                      parser.parse(text, 6));
+        }
+        var filled = Date.now() - started;
+        var state = V.defaultState();
+        state.hidden.sources = ['TrackFusion'];
+        state.rules.push({field: 'keyName', key: 'type', op: '=', value: 'InterceptList', action: 'show'});
+        state.search.text = 'corr=5';
+        started = Date.now();
+        var count = shown(store, state).length;
+        var filtered = Date.now() - started;
+        eq(store.count, 500000, 'holds 500,000');
+        report(true, 'filled in ' + filled + ' ms, filtered in ' + filtered + ' ms, ' + count + ' shown');
+    });
+
+    document.getElementById('summary').textContent = failed === 0 ? 'All ' + passed + ' checks passed' :
+        failed + ' of ' + (passed + failed) + ' checks FAILED';
+    document.getElementById('summary').className = failed === 0 ? 'pass' : 'fail';
+    window.viewerTestResult = {passed: passed, failed: failed};
+}());
+</script>
+</body>
+</html>

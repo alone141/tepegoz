@@ -71,6 +71,19 @@ The version the manager logs at start, under its eye, is the one in the root `pr
 `tepegoz validate --config FILE` reports YAML errors with their line, unknown keys,
 values of the wrong kind, reserved names, missing dependencies and cycles.
 
+### Unreleased
+- **The Viewer,** a new view of the web page for reading and filtering logs, built from the features of
+  logviewer 0.1.0. It merges the journals of every service and of the manager by the journal's time, and reads each
+  line of the form `[LEVEL] Source [Tag][Tag] key=value (Name) ...` into its fields. It narrows them with panels
+  (services, levels, sources, a tag tree, each with counts), Hide, Show and Highlight rules, a search that filters
+  or finds, and WARN and above always shown. A right-click menu makes rules from a line, including "follow this
+  corr". An event view shows what happened within ±T ms or ±N lines of each line a query finds. Profiles are kept
+  in the browser and can be saved to and loaded from files, and a recording or other text file can be opened. It
+  keeps up to 500,000 lines and draws only those in sight. See the usage guide, "The Viewer".
+- The journal server takes a request for the journals of several services at once, `services`, merged in time
+  order with one cursor, up to 10,000 lines a read and only the fields the Viewer needs. The gateway answers it as
+  `api/journal?kind=services`, with each line's service, level and message.
+
 ### 0.3.0
 **Not yet checked** for this release: a real Ubuntu 20.04 machine (it was tried on a real Ubuntu 24.04 with root
 and systemd, and built and tested on 20.04 under WSL1, which has no systemd and no cgroups), the web page in

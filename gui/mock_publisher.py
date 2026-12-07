@@ -17,6 +17,13 @@ ROUTER (bind, --journal) – the manager's journal server (remote_journal): the
       manager and every running process write journal lines now and then, and
       the GUI reads them as from a manager on another machine. Each running
       process has a cgroup holding its pid, and a worker child for the GPU users.
+      Beside those lines the services and the manager (pm) write --log-rate lines
+      a second in logviewer's format ("[INFO ] Source [Tag][Tag] key=value …"):
+      requests in one service and their answers in another share a corr, with
+      some WARN and ERROR, and some lines without the format. The journal keeps
+      the last 200,000 entries and starts with --log-history of them. It answers
+      the web page's "services" reads (several services and pm in one read, up
+      to 10,000 lines, the oldest ones after a cursor) as the journal server does.
 ROUTER (bind, --registry) – the manager's service registry (service_registry):
       version, list, show, add, replace, update and remove, from services kept in
       memory. The six processes are the main file's; map_server is registered,
@@ -31,12 +38,14 @@ from __future__ import annotations
 import argparse
 import copy
 import ctypes
+import heapq
 import json
 import random
 import re
 import signal
 import sys
 import time
+import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 import zmq
@@ -172,32 +181,257 @@ class MockNetwork:
         self.sock.send_multipart([topic, json.dumps(payload).encode()])
 
 
+# The journal server's limits (JournalServer.hpp).
+JOURNAL_DEFAULT_LINES = 50
+JOURNAL_MAX_LINES = 1000
+JOURNAL_MAX_SERVICES_LINES = 10000
+JOURNAL_MAX_SERVICES = 256
+JOURNAL_MAX_NAME_BYTES = 63
+JOURNAL_MAX_CURSOR = 512
+# The cgroup that holds task_pm and every task_<name>, as journald writes it in _SYSTEMD_CGROUP.
+CGROUP_PARENT = "/system.slice/tepegoz.service"
+DEFAULT_LOG_RATE = 50.0
+DEFAULT_LOG_HISTORY = 200_000
+
+# syslog's priority of each level of logviewer's format; a line a service prints on stdout is 6 whatever its level.
+LEVEL_PRIORITY = {"DEBUG": 7, "INFO": 6, "WARN": 4, "ERROR": 3}
+# Request/answer exchanges between two services: (path tag, request type and name, answer type and name, the
+# requester's source, the handler's source).
+EXCHANGES = [
+    ("Plan", 21, "PlanRequest", 22, "PlanReply", "PlanRequestSender", "PlanRequestHandler"),
+    ("Tracks", 31, "TrackQuery", 32, "TrackReport", "TrackQueryClient", "TrackQueryServer"),
+    ("Camera", 41, "FrameGrab", 42, "FrameReady", "FrameGrabCommander", "FrameGrabWorker"),
+    ("Telemetry", 51, "TelemetryPush", 52, "TelemetryAck", "TelemetryUplink", "TelemetryCollector"),
+    ("Map", 61, "TileFetch", 62, "TileData", "TileFetchClient", "TileServer"),
+]
+# How an answer fails now and then: (level, status).
+FAILURES = [("WARN", "2 (Partial)"), ("ERROR", "5 (Timeout)"), ("ERROR", "7 (Rejected)")]
+STATES = ["1 (Running)", "1 (Running)", "1 (Running)", "4 (Unhealthy)"]
+# Lines without the format, as libraries and runtimes print them: (priority, text).
+PLAIN_LINES = [
+    (6, "Connected to broker at tcp://127.0.0.1:5557"),
+    (6, "starting worker thread {n}"),
+    (6, "frame {n} decoded in {ms} ms"),
+    (6, "GC: collected {n} objects in {ms} ms"),
+    (4, "warning: clock skew of {ms} ms against the time server"),
+    (3, "Traceback (most recent call last): ValueError: frame {n} has no header"),
+    (6, "    at com.example.pipeline.Stage.run(Stage.java:{n})"),
+]
+
+
+def log_line(level: str, source: str, tags: List[str], pairs: List[Tuple[str, Any]], text: str = "") -> str:
+    """A line in logviewer's format: "[INFO ] Source [Tag][Tag] key=value key=value (Name) free text"."""
+    parts = [f"[{level:<5}]", source]
+    if tags:
+        parts.append("".join(f"[{tag}]" for tag in tags))
+    parts += [f"{key}={value}" for key, value in pairs]
+    if text:
+        parts.append(text)
+    return " ".join(parts)
+
+
+class LogTraffic:
+    """What the services and the manager write to the journal, in logviewer's format, at a given rate.
+
+    Exchanges tie a request in one service to the lines that answer it in another by corr, at later times; between
+    them come broadcasts (corr=0), metrics, warnings, errors, and lines without the format.
+    """
+
+    def __init__(self, rng: random.Random, manager_ident: str):
+        self.rng = rng
+        self.manager_ident = manager_ident
+        self.rate = 0.0
+        self.started_us = 0
+        self.scheduled = 0  # lines scheduled since started_us
+        self.pending: List[tuple] = []  # heap of (time µs, order, ident, pid, priority, message)
+        self.order = 0
+        self.corr = rng.randint(1000, 5000)
+        self.seq = 0  # a counter some lines show
+
+    def restart(self, rate: float, now_us: int) -> None:
+        self.rate = rate
+        self.started_us = now_us
+        self.scheduled = 0
+
+    def due(self, now_us: int, pids: Dict[str, int], manager_pid: int) -> List[tuple]:
+        """Schedule lines at the rate up to now; return those whose time has come, oldest first."""
+        if self.rate > 0:
+            if self.rate * (now_us - self.started_us) / 1e6 - self.scheduled > self.rate * 10:
+                # A pause of the mock: go on from now rather than make up for it at once.
+                self.started_us = now_us - int(self.scheduled / self.rate * 1e6)
+            while self.scheduled < self.rate * (now_us - self.started_us) / 1e6:
+                start = self.started_us + int(self.scheduled / self.rate * 1e6)
+                self.scheduled += self._start(start, pids, manager_pid)
+        lines = []
+        while self.pending and self.pending[0][0] <= now_us:
+            lines.append(heapq.heappop(self.pending))
+        return lines
+
+    def _push(self, time_us: int, ident: str, pid: int, priority: int, message: str) -> None:
+        self.order += 1
+        heapq.heappush(self.pending, (time_us, self.order, ident, pid, priority, message))
+
+    def _start(self, t: int, pids: Dict[str, int], manager_pid: int) -> int:
+        """Schedule what starts at t: an exchange or a single line. Returns how many lines."""
+        rng = self.rng
+        names = sorted(pids)
+        roll = rng.random()
+        if roll < 0.07 or not names:
+            self._manager_line(t, pids, manager_pid)
+            return 1
+        if roll < 0.50 and len(names) >= 2:
+            return self._exchange(t, pids, names)
+        name = rng.choice(names)
+        pid = pids[name]
+        self.seq += 1
+        if 0.50 <= roll < 0.58:
+            self._push(t, name, pid, 6, log_line(
+                "INFO", "InterceptListSenderProcessor", ["ZMQ", "PubIntercept", "TX"],
+                [("type", "11 (InterceptList)"), ("corr", 0), ("count", rng.randint(0, 40))]))
+        elif roll < 0.75:
+            self._push(t, name, pid, 6, log_line(
+                "DEBUG", "HeartbeatSender", ["ZMQ", "Heartbeat", "TX"], [("seq", self.seq), ("period_ms", 500)]))
+        elif roll < 0.83:
+            self._push(t, name, pid, 6, log_line(
+                "DEBUG", "MetricsReporter", ["Metrics"],
+                [("cpu", f"{rng.uniform(0, 90):.1f}"), ("rss_mb", rng.randint(40, 900)),
+                 ("queue", rng.randint(0, 64))]))
+        elif roll < 0.88:
+            self._push(t, name, pid, 6, log_line(
+                "WARN", "QueueMonitor", ["ZMQ", "Queue"], [("depth", rng.randint(700, 1000)), ("limit", 1000)],
+                "slow consumer"))
+        elif roll < 0.90:
+            self._push(t, name, pid, 6, log_line(
+                "ERROR", "CacheWriter", ["IO", "Disk"],
+                [("path", f"/var/lib/{name}/cache"), ("errno", "28 (ENOSPC)")], "write failed"))
+        else:
+            priority, text = rng.choice(PLAIN_LINES)
+            self._push(t, name, pid, priority, text.format(n=rng.randint(1, 99999), ms=rng.randint(1, 900)))
+        return 1
+
+    def _exchange(self, t: int, pids: Dict[str, int], names: List[str]) -> int:
+        """A request from one service, handled by another: the same corr on every line, each later than the last."""
+        rng = self.rng
+        asker, handler = rng.sample(names, 2)
+        tag, request_type, request_name, answer_type, answer_name, sender_source, handler_source = rng.choice(EXCHANGES)
+        self.corr += 1
+        request = f"{request_type} ({request_name})"
+        answer = f"{answer_type} ({answer_name})"
+        sent = t
+        self._push(t, asker, pids[asker], 6, log_line(
+            "INFO", sender_source, ["ZMQ", tag, "TX"], [("type", request), ("corr", self.corr), ("to", handler)]))
+        t += rng.randint(300, 3000)
+        self._push(t, handler, pids[handler], 6, log_line(
+            "INFO", handler_source, ["ZMQ", tag, "RX"], [("type", request), ("corr", self.corr), ("from", asker)]))
+        lines = 2
+        if rng.random() < 0.5:
+            t += rng.randint(1000, 20000)
+            self._push(t, handler, pids[handler], 6, log_line(
+                "DEBUG", handler_source, [tag, "Work"],
+                [("corr", self.corr), ("items", rng.randint(1, 500)), ("took_ms", rng.randint(1, 40))]))
+            lines += 1
+        failed = rng.random() < 0.08
+        level, status = rng.choice(FAILURES) if failed else ("INFO", "0 (Ok)")
+        t += rng.randint(500, 30000)
+        self._push(t, handler, pids[handler], 6, log_line(
+            level, handler_source, ["ZMQ", tag, "TX"], [("type", answer), ("corr", self.corr), ("status", status)]))
+        t += rng.randint(300, 3000)
+        self._push(t, asker, pids[asker], 6, log_line(
+            level, sender_source, ["ZMQ", tag, "RX"],
+            [("type", answer), ("corr", self.corr), ("status", status), ("rtt_ms", (t - sent) // 1000)],
+            "giving up after 3 tries" if failed and level == "ERROR" else ""))
+        return lines + 2
+
+    def _manager_line(self, t: int, pids: Dict[str, int], manager_pid: int) -> None:
+        """The manager's own line, with the priority of its level, as its logger writes to the journal."""
+        rng = self.rng
+        if pids and rng.random() < 0.7:
+            name = rng.choice(sorted(pids))
+            state = rng.choice(STATES)
+            level = "WARN" if state.startswith("4") else "DEBUG"
+            missed = 2 if level == "WARN" else 0
+            message = log_line(level, "Supervisor", ["Process", "Health"],
+                               [("name", name), ("pid", pids[name]), ("state", state), ("missed", missed)])
+        elif rng.random() < 0.5:
+            level = "INFO"
+            message = log_line(level, "Broker", ["ZMQ", "Route"],
+                               [("from", "GUI"), ("to", "BPM"), ("type", "3 (Command)"), ("corr", 0)])
+        else:
+            level = "INFO"
+            message = f"Reloaded the configuration: 0 added, 0 removed, {len(pids)} kept"
+        self._push(t, self.manager_ident, manager_pid, LEVEL_PRIORITY[level], message)
+
+
+def is_service_name(name: str) -> bool:
+    """A name the journal server takes: 1 to 63 bytes, not . or .., without '/' or control characters."""
+    if not name or len(name.encode("utf-8")) > JOURNAL_MAX_NAME_BYTES or name in (".", ".."):
+        return False
+    return all(ord(c) >= 0x20 and c not in "\x7f/" for c in name)
+
+
+def is_cursor(cursor: str) -> bool:
+    return len(cursor) <= JOURNAL_MAX_CURSOR and all(0x20 < ord(c) < 0x7f for c in cursor)
+
+
 class MockJournal:
-    """The manager's journal server: answers version, journal, unit-status and members like JournalServer."""
+    """The manager's journal server: answers version, journal, unit-status and members like JournalServer.
+
+    The journal is a ring of RING entries, oldest first: what the main loop writes, and the traffic of LogTraffic.
+    """
 
     MANAGER_IDENT = "tepegoz"
-    KEEP = 5000
+    RING = 200_000
 
-    def __init__(self, sock: zmq.Socket, manager_pid: int):
+    def __init__(self, sock: zmq.Socket, manager_pid: int, log_rate: float = 0.0):
         self.sock = sock
         self.manager_pid = manager_pid
-        self.seq = 0
-        self.entries: List[dict] = []  # {"seq", "ident", "pid", "record"}, oldest first
+        self.log_rate = log_rate
+        # (time µs, ident, pid, priority, message), oldest first; entry i has the sequence number first_seq + i.
+        self.entries: List[tuple] = []
+        self.first_seq = 1
+        self.last_us = 0
+        self.seqnum_id = uuid.uuid4().hex
+        self.boot_id = uuid.uuid4().hex
+        self.boot_us = time.time_ns() // 1000 - 3_600_000_000 * 5
+        self.traffic = LogTraffic(random.Random(), self.MANAGER_IDENT)
+        # name -> pid of the running services, which write the traffic; set by the main loop
+        self.pids: Dict[str, int] = {}
         # name -> [(pid, rss bytes, comm, cmdline)]: the cgroups of the running processes, set by the main loop
         self.cgroups: Dict[str, List[tuple]] = {}
 
-    def write(self, ident: str, pid: int, message: str) -> None:
-        self.seq += 1
-        record = {
-            "__CURSOR": f"s=mock;i={self.seq:x}",
-            "__REALTIME_TIMESTAMP": str(time.time_ns() // 1000),
-            "_HOSTNAME": "mock-target",
-            "SYSLOG_IDENTIFIER": ident,
-            "_PID": str(pid),
-            "MESSAGE": message,
-        }
-        self.entries.append({"seq": self.seq, "ident": ident, "pid": str(pid), "record": record})
-        del self.entries[:-self.KEEP]
+    def write(self, ident: str, pid: int, message: str, priority: int = 6) -> None:
+        self._append(time.time_ns() // 1000, ident, pid, priority, message)
+
+    def _append(self, time_us: int, ident: str, pid: int, priority: int, message: str) -> None:
+        # Each entry is later than the one before, as the journal shows them in time order.
+        self.last_us = max(time_us, self.last_us + 1)
+        self.entries.append((self.last_us, ident, pid, priority, message))
+        excess = len(self.entries) - self.RING
+        if excess > self.RING // 10:
+            del self.entries[:excess]
+            self.first_seq += excess
+
+    def fill_history(self, count: int) -> None:
+        """Write about count entries of traffic before now, at the log rate (or the default one without it)."""
+        count = min(count, self.RING)
+        pace = self.log_rate if self.log_rate > 0 else DEFAULT_LOG_RATE
+        now = time.time_ns() // 1000
+        if count > 0:
+            t = now - int(count / pace * 1e6)
+            self.boot_us = min(self.boot_us, t - 3_600_000_000)  # the machine was up before the history began
+            self.traffic.restart(pace, t)
+            while t < now:
+                t = min(t + 1_000_000, now)
+                self._take(self.traffic.due(t, self.pids, self.manager_pid))
+        self.traffic.restart(self.log_rate, now)
+
+    def generate(self) -> None:
+        """Write the traffic whose time has come."""
+        self._take(self.traffic.due(time.time_ns() // 1000, self.pids, self.manager_pid))
+
+    def _take(self, lines: List[tuple]) -> None:
+        for time_us, _order, ident, pid, priority, message in lines:
+            self._append(time_us, ident, pid, priority, message)
 
     def answer(self) -> None:
         frames = self.sock.recv_multipart(zmq.NOBLOCK)
@@ -210,7 +444,7 @@ class MockJournal:
     def _handle(self, request: List[str]):
         name = request[0] if request else ""
         if name == "version":
-            return b"ok", "2"
+            return b"ok", "3"
         if name == "members":
             lines = []
             for cgroup in sorted(self.cgroups):
@@ -229,25 +463,91 @@ class MockJournal:
             return b"error", "unknown request; the journal server answers version, journal, unit-status and members"
         kind = request[1]
         value = request[2] if len(request) > 2 else ""
-        lines = int(request[3]) if len(request) > 3 and request[3].isdigit() else 50
+        lines_text = request[3] if len(request) > 3 else ""
+        lines = int(lines_text) if lines_text.isdigit() else JOURNAL_DEFAULT_LINES
         after = request[4] if len(request) > 4 else ""
-        if kind == "manager":
-            chosen = [e for e in self.entries if e["ident"] == self.MANAGER_IDENT]
-        elif kind == "service":
-            chosen = [e for e in self.entries if e["ident"] == value]
+        if kind == "services":
+            # The real one runs a single journalctl with one _SYSTEMD_CGROUP match per name.
+            names = value.split(",")
+            for number, service in enumerate(names):
+                if not service:
+                    return b"error", ("empty service name; list the services as NAME,NAME,... with one comma "
+                                      "between two names")
+                if not is_service_name(service):
+                    return b"error", "bad service name"
+                if number == JOURNAL_MAX_SERVICES:
+                    return b"error", f"too many services; one read lists at most {JOURNAL_MAX_SERVICES}"
+            if lines_text and (not lines_text.isdigit() or len(lines_text) > 9):
+                return b"error", "bad line count"
+            # pm is the manager's own cgroup, task_pm.
+            field, wanted = 1, {self.MANAGER_IDENT if service == "pm" else service for service in names}
+            lines = min(max(lines, 1), JOURNAL_MAX_SERVICES_LINES)
+        elif kind in ("manager", "service"):
+            field, wanted = 1, {self.MANAGER_IDENT if kind == "manager" else value}
         elif kind == "pid":
-            chosen = [e for e in self.entries if e["pid"] == value]
+            field, wanted = 2, {int(value)} if value.isdigit() else set()
         else:
-            return b"error", "unknown journal target; use manager, service or pid"
+            return b"error", "unknown journal target; use manager, service, pid or services"
+        if kind != "services":
+            lines = min(max(lines, 1), JOURNAL_MAX_LINES)
+        if not is_cursor(after):
+            return b"error", "bad journal cursor"
+        chosen: List[int] = []
         if after:
-            try:
-                after_seq = int(after.rsplit("i=", 1)[1], 16)
-            except (IndexError, ValueError):
+            # journalctl -n N --after-cursor: the oldest N entries after the cursor, so a reader that is behind
+            # catches up.
+            start = self._index_after(after)
+            if start is None:
                 return b"error", "bad journal cursor"
-            chosen = [e for e in chosen if e["seq"] > after_seq][:max(lines, 1)]
+            for index in range(start, len(self.entries)):
+                if self.entries[index][field] in wanted:
+                    chosen.append(index)
+                    if len(chosen) == lines:
+                        break
         else:
-            chosen = chosen[-max(lines, 1):]
-        return b"ok", "".join(json.dumps(e["record"]) + "\n" for e in chosen)
+            # journalctl -n N: the newest N, in time order.
+            for index in range(len(self.entries) - 1, -1, -1):
+                if self.entries[index][field] in wanted:
+                    chosen.append(index)
+                    if len(chosen) == lines:
+                        break
+            chosen.reverse()
+        return b"ok", "".join(json.dumps(self._record(index, kind == "services")) + "\n" for index in chosen)
+
+    def _index_after(self, cursor: str) -> Optional[int]:
+        """Where the entries after a cursor start; None for a cursor that is not one."""
+        fields = dict(part.split("=", 1) for part in cursor.split(";") if "=" in part)
+        try:
+            if fields.get("s") == self.seqnum_id or "t" not in fields:
+                return max(int(fields["i"], 16) - self.first_seq + 1, 0)
+            after_us = int(fields["t"], 16)
+        except (KeyError, ValueError):
+            return None
+        # A cursor of another journal, such as an earlier run of the mock: the entries written after its time.
+        for index, entry in enumerate(self.entries):
+            if entry[0] > after_us:
+                return index
+        return len(self.entries)
+
+    def _record(self, index: int, services: bool) -> dict:
+        """The entry as journalctl -o json writes it; for a services read only the fields it asks for."""
+        time_us, ident, pid, priority, message = self.entries[index]
+        seq = self.first_seq + index
+        record = {
+            "__CURSOR": (f"s={self.seqnum_id};i={seq:x};b={self.boot_id};m={time_us - self.boot_us:x};t={time_us:x};"
+                         f"x={(seq * 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF:016x}"),
+            "__REALTIME_TIMESTAMP": str(time_us),
+            "__MONOTONIC_TIMESTAMP": str(time_us - self.boot_us),
+            "_BOOT_ID": self.boot_id,
+        }
+        if not services:
+            record["_HOSTNAME"] = "mock-target"
+            record["SYSLOG_IDENTIFIER"] = ident
+        record["PRIORITY"] = str(priority)
+        record["_PID"] = str(pid)
+        record["_SYSTEMD_CGROUP"] = f"{CGROUP_PARENT}/task_{'pm' if ident == self.MANAGER_IDENT else ident}"
+        record["MESSAGE"] = message
+        return record
 
 
 class MockServices:
@@ -698,6 +998,11 @@ def main():
     parser.add_argument("--missing", action="append", default=[],
                         help="a process that sends heartbeats but never connects (repeatable)")
     parser.add_argument("--interval", type=float, default=0.5)
+    parser.add_argument("--log-rate", type=float, default=DEFAULT_LOG_RATE,
+                        help="journal lines a second the services and the manager write in logviewer's format "
+                             "(0 for none)")
+    parser.add_argument("--log-history", type=int, default=DEFAULT_LOG_HISTORY,
+                        help=f"journal lines in that format written before the start (at most {MockJournal.RING})")
     parser.add_argument(
         "--no-gpu", action="store_true",
         help="report that the manager could not load the NVIDIA driver library",
@@ -721,8 +1026,7 @@ def main():
     if args.journal:
         journal_sock = ctx.socket(zmq.ROUTER)
         journal_sock.bind(args.journal)
-        journal = MockJournal(journal_sock, manager_pid=4321)
-        journal.write(MockJournal.MANAGER_IDENT, journal.manager_pid, "Mock manager started")
+        journal = MockJournal(journal_sock, manager_pid=4321, log_rate=max(args.log_rate, 0.0))
         print(f"[JOURNAL] bound to {args.journal}")
 
     router = ctx.socket(zmq.ROUTER)
@@ -741,6 +1045,15 @@ def main():
     states, pids, start_times = sim.states, sim.pids, sim.start_times
     cpu_base, mem_base, restarts, missed = sim.cpu_base, sim.mem_base, sim.restarts, sim.missed
     logged_states: Dict[str, RuntimeState] = {}  # what the mock journal last said about each
+
+    if journal is not None:
+        # The history comes before the first line of this run, as the journal is in time order.
+        filling = time.monotonic()
+        journal.pids = {name: pids[name] for name in sim.names if pids[name]}
+        journal.fill_history(args.log_history)
+        print(f"[JOURNAL] {len(journal.entries)} entries of history written in {time.monotonic() - filling:.1f} s; "
+              f"{journal.log_rate:g} lines a second from now")
+        journal.write(MockJournal.MANAGER_IDENT, journal.manager_pid, "Mock manager started")
 
     registry = None
     if args.registry:
@@ -776,10 +1089,12 @@ def main():
             break
 
         if journal is not None and journal.sock in events:
-            try:
-                journal.answer()
-            except zmq.Again:
-                pass
+            # Every request waiting, so a reader that asks again at once, being behind, does not wait a round.
+            for _ in range(20):
+                try:
+                    journal.answer()
+                except zmq.Again:
+                    break
 
         if registry is not None and registry.sock in events:
             try:
@@ -951,6 +1266,10 @@ def main():
                     journal.write(MockJournal.MANAGER_IDENT, journal.manager_pid,
                                   f"[{name}] is {states[name].name.title()}")
                     logged_states[name] = states[name]
+            # The traffic in logviewer's format, from the services that run.
+            journal.pids = {name: pids[name] for name in sim.names
+                            if pids[name] and states[name] in (RuntimeState.RUNNING, RuntimeState.UNHEALTHY)}
+            journal.generate()
 
         # ── network manager: heartbeats of the running, joins and leaves ─
         if network is not None:

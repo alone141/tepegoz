@@ -20,29 +20,39 @@ constexpr std::string_view default_cgroup_root = "/sys/fs/cgroup";
 constexpr std::string_view default_proc_root = "/proc";
 constexpr int default_lines = 50;
 constexpr int max_lines = 1000;
+// A "services" read may take more lines, so a reader that has fallen behind catches up in a few reads.
+constexpr int max_services_lines = 10000;
+// The most names one "services" read may list.
+constexpr std::size_t max_services = 256;
 constexpr std::size_t max_name_length = 63;
 constexpr std::size_t max_cursor_length = 512;
 // More journal output than this is cut at its last whole line.
 constexpr std::size_t max_output_bytes = 4 * 1024 * 1024;
+// The same for a "services" read: max_services_lines entries of about 1.6 kB each, journalctl's fields included.
+constexpr std::size_t max_services_output_bytes = 16 * 1024 * 1024;
 constexpr std::chrono::milliseconds command_timeout{5000};
 constexpr std::chrono::milliseconds poll_period{200};
 // A command line longer than this is cut in a "members" reply.
 constexpr std::size_t max_cmdline_bytes = 4096;
-// The version a "version" request answers with; it grows when the protocol does. Version 2 added "members".
-constexpr int protocol_version = 2;
+// The version a "version" request answers with; it grows when the protocol does. Version 2 added "members", version 3
+// the journal read of kind "services".
+constexpr int protocol_version = 3;
 
 enum class TargetKind
 {
     Manager,
     Service,
     Pid,
+    // Several services, and the manager's own cgroup task_pm as "pm", merged into one read.
+    Services,
 };
 
 // One journal read: whose lines, how many, and from where.
 struct JournalRequest
 {
     TargetKind kind = TargetKind::Manager;
-    // The service's ProcessName, or the pid in decimal; empty for the manager.
+    // The service's ProcessName, the pid in decimal, or for Services the names separated by commas, such as
+    // "alpha,beta,pm"; empty for the manager.
     std::string value;
     int lines = default_lines;
     // Lines after this journal cursor; empty for the newest lines.
@@ -94,6 +104,8 @@ enum class RequestCode
     UnknownRequest,
     UnknownKind,
     BadService,
+    EmptyServiceName,
+    TooManyServices,
     BadPid,
     BadLines,
     BadCursor,

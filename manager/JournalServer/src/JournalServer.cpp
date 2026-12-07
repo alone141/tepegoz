@@ -40,6 +40,9 @@ constexpr std::chrono::milliseconds read_poll_period{100};
 constexpr std::size_t max_error_bytes = 64 * 1024;
 constexpr int max_pid_digits = 9;
 constexpr int max_lines_digits = 9;
+constexpr std::string_view task_prefix = "task_";
+// What a "services" read shows of each entry. journalctl adds __CURSOR, the two timestamps and _BOOT_ID anyway.
+constexpr std::string_view services_fields = "MESSAGE,PRIORITY,_PID,_SYSTEMD_CGROUP";
 
 enum class RunCode
 {
@@ -92,6 +95,42 @@ bool IsServiceName(std::string_view name)
     }
 
     return true;
+}
+
+// The names of a "services" read, such as "alpha,beta,pm", each a service name; "pm" is the manager's task_pm.
+RequestCode SplitServiceNames(std::string_view list, std::vector<std::string_view>& out)
+{
+    std::vector<std::string_view> names{};
+    while (true)
+    {
+        const std::size_t comma = list.find(',');
+        const std::string_view name = list.substr(0, comma);
+        if (name.empty())
+        {
+            return RequestCode::EmptyServiceName;
+        }
+
+        if (!IsServiceName(name))
+        {
+            return RequestCode::BadService;
+        }
+
+        if (names.size() == max_services)
+        {
+            return RequestCode::TooManyServices;
+        }
+
+        names.push_back(name);
+        if (comma == std::string_view::npos)
+        {
+            break;
+        }
+
+        list.remove_prefix(comma + 1);
+    }
+
+    out = std::move(names);
+    return RequestCode::Ok;
 }
 
 // A journal cursor is printable ASCII without spaces, such as "s=…;i=…;b=…;m=…;t=…;x=…".
@@ -178,9 +217,9 @@ void ReadInto(int fd, std::string& into, std::size_t limit, bool& open, bool& fu
 }
 
 // Runs program with args and no shell, collecting stdout and stderr. A run that outlasts command_timeout, or is
-// cancelled through stop, is killed. Output beyond max_output_bytes ends the run and is cut at its last whole line.
-RunCode RunCommand(const std::string& program, const std::vector<std::string>& args, const std::atomic<bool>& stop,
-                   CommandResult& out)
+// cancelled through stop, is killed. Output beyond outputLimit ends the run and is cut at its last whole line.
+RunCode RunCommand(const std::string& program, const std::vector<std::string>& args, std::size_t outputLimit,
+                   const std::atomic<bool>& stop, CommandResult& out)
 {
     int outPipe[2]{-1, -1};
     int errPipe[2]{-1, -1};
@@ -268,7 +307,7 @@ RunCode RunCommand(const std::string& program, const std::vector<std::string>& a
         bool full = false;
         if (fds[0].revents != 0)
         {
-            ReadInto(outPipe[0], out.output, max_output_bytes, outOpen, full);
+            ReadInto(outPipe[0], out.output, outputLimit, outOpen, full);
         }
 
         if (full)
@@ -468,6 +507,10 @@ RequestCode ParseJournalRequest(const std::vector<std::string>& frames, JournalR
     {
         request.kind = TargetKind::Pid;
     }
+    else if (kind == "services")
+    {
+        request.kind = TargetKind::Services;
+    }
     else
     {
         return RequestCode::UnknownKind;
@@ -513,6 +556,22 @@ RequestCode BuildJournalArgs(const JournalRequest& request, const ManagerIdentit
 
         args = {"_SYSTEMD_CGROUP=" + JoinCgroup(manager.serviceCgroupParent, "task_" + request.value)};
     }
+    else if (request.kind == TargetKind::Services)
+    {
+        std::vector<std::string_view> names{};
+        const RequestCode split = SplitServiceNames(request.value, names);
+        if (split != RequestCode::Ok)
+        {
+            return split;
+        }
+
+        // journalctl ORs the matches of one field, so a single read gets every cgroup's entries, merged in time order.
+        for (const std::string_view name : names)
+        {
+            const std::string task = std::string{task_prefix} + std::string{name};
+            args.push_back("_SYSTEMD_CGROUP=" + JoinCgroup(manager.serviceCgroupParent, task));
+        }
+    }
     else
     {
         int pid = 0;
@@ -531,8 +590,14 @@ RequestCode BuildJournalArgs(const JournalRequest& request, const ManagerIdentit
         return RequestCode::BadCursor;
     }
 
-    const int lines = std::clamp(request.lines, 1, max_lines);
+    const bool services = request.kind == TargetKind::Services;
+    const int lines = std::clamp(request.lines, 1, services ? max_services_lines : max_lines);
     args.insert(args.end(), {"-n", std::to_string(lines), "--no-pager", "--all", "--quiet", "-o", "json"});
+    if (services)
+    {
+        args.push_back("--output-fields=" + std::string{services_fields});
+    }
+
     if (!request.afterCursor.empty())
     {
         args.push_back("--after-cursor=" + request.afterCursor);
@@ -562,9 +627,13 @@ std::string Describe(RequestCode code)
     case RequestCode::UnknownRequest:
         return "unknown request; the journal server answers version, journal, unit-status and members";
     case RequestCode::UnknownKind:
-        return "unknown journal target; use manager, service or pid";
+        return "unknown journal target; use manager, service, pid or services";
     case RequestCode::BadService:
         return "bad service name";
+    case RequestCode::EmptyServiceName:
+        return "empty service name; list the services as NAME,NAME,... with one comma between two names";
+    case RequestCode::TooManyServices:
+        return "too many services; one read lists at most " + std::to_string(max_services);
     case RequestCode::BadPid:
         return "bad pid";
     case RequestCode::BadLines:
@@ -686,6 +755,7 @@ void Handle(const ServerSettings& settings, const std::atomic<bool>& stop, const
 
     std::vector<std::string> args{};
     RequestCode code = RequestCode::UnknownRequest;
+    std::size_t outputLimit = max_output_bytes;
     const bool journal = name == "journal";
     if (journal)
     {
@@ -694,6 +764,11 @@ void Handle(const ServerSettings& settings, const std::atomic<bool>& stop, const
         if (code == RequestCode::Ok)
         {
             code = BuildJournalArgs(parsed, settings.manager, args);
+        }
+
+        if (parsed.kind == TargetKind::Services)
+        {
+            outputLimit = max_services_output_bytes;
         }
     }
     else if (name == "unit-status")
@@ -709,7 +784,7 @@ void Handle(const ServerSettings& settings, const std::atomic<bool>& stop, const
 
     const std::string& program = journal ? settings.journalctl : settings.systemctl;
     CommandResult result{};
-    const RunCode run = RunCommand(program, args, stop, result);
+    const RunCode run = RunCommand(program, args, outputLimit, stop, result);
     // systemctl status exits non-zero for a stopped unit, and journalctl for some warnings; both still print.
     if (run == RunCode::Ok && (result.exitCode == 0 || !result.output.empty() || (!journal && !result.errors.empty())))
     {

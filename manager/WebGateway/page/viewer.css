@@ -1,0 +1,629 @@
+/* The Viewer view: logs merged from several services, with panels, rules and a search. Written for Firefox 75, as
+   goz.css. It takes the whole width of the window, since log lines are long, and the height under the tabs. */
+
+.view.viewer {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 150px);
+    /* The column's left edge is at 50vw - 574px; this puts the view 24 px from the window's edge. */
+    margin-left: calc(598px - 50vw);
+    min-height: 420px;
+    width: calc(100vw - 48px);
+}
+
+@media (max-width: 1180px) {
+    .view.viewer {
+        margin-left: 0;
+        width: auto;
+    }
+}
+
+.viewer-bar {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-bottom: 8px;
+}
+
+.viewer-bar .group {
+    align-items: center;
+    display: flex;
+    gap: 4px;
+}
+
+.viewer-bar .group > button.small {
+    margin-left: 0;
+}
+
+.viewer input[type="text"],
+.viewer input[type="number"],
+.viewer select {
+    background: var(--field);
+    border: 1px solid var(--control-line);
+    border-radius: 3px;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    padding: 3px 6px;
+}
+
+.viewer .search-box {
+    width: 260px;
+}
+
+.viewer .search-box.problem {
+    border-color: var(--unhealthy);
+}
+
+.viewer button.small.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+}
+
+.viewer .status {
+    color: var(--dim);
+    font-size: 13px;
+    margin-left: auto;
+    white-space: nowrap;
+}
+
+.viewer .status.failed {
+    color: var(--unhealthy);
+    white-space: normal;
+}
+
+.viewer .live-dot {
+    border-radius: 50%;
+    display: inline-block;
+    height: 8px;
+    margin-right: 6px;
+    width: 8px;
+}
+
+.viewer .live-dot.live {
+    background: var(--running);
+}
+
+.viewer .live-dot.paused {
+    background: var(--starting);
+}
+
+.viewer .live-dot.file {
+    background: var(--accent);
+}
+
+.viewer .live-dot.failed {
+    background: var(--unhealthy);
+}
+
+.viewer .dirty {
+    color: var(--starting);
+}
+
+.viewer-body {
+    display: flex;
+    flex: 1 1 auto;
+    gap: 8px;
+    min-height: 0;
+}
+
+/* ---- The panels on the left ---- */
+
+.viewer-panels {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    box-sizing: border-box;
+    flex: 0 0 270px;
+    font-size: 13px;
+    overflow-y: auto;
+    padding: 4px 8px 12px;
+}
+
+.viewer-panels details {
+    border-bottom: 1px solid var(--line);
+    padding: 4px 0;
+}
+
+.viewer-panels summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding: 3px 0;
+}
+
+.viewer-panels .panel-tools {
+    display: flex;
+    gap: 6px;
+    margin: 2px 0 4px;
+}
+
+.viewer-panels .panel-tools input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.viewer-panels .item {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    padding: 1px 0;
+}
+
+.viewer-panels .item label {
+    cursor: pointer;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.viewer-panels .item .count {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.viewer-panels .item.zero label {
+    color: var(--muted);
+}
+
+.viewer-panels .rule {
+    align-items: flex-start;
+    display: flex;
+    gap: 6px;
+    padding: 3px 0;
+}
+
+.viewer-panels .rule .what {
+    flex: 1 1 auto;
+    min-width: 0;
+    word-break: break-word;
+}
+
+.viewer-panels .rule .action {
+    color: var(--dim);
+}
+
+.viewer-panels .rule.problem .what {
+    color: var(--unhealthy);
+}
+
+.viewer-panels .rule .swatch {
+    border: 1px solid var(--control-line);
+    border-radius: 2px;
+    display: inline-block;
+    height: 10px;
+    margin-right: 4px;
+    width: 10px;
+}
+
+.viewer-panels .rule-form {
+    display: grid;
+    gap: 4px;
+    grid-template-columns: 1fr 1fr;
+    margin-top: 6px;
+}
+
+.viewer-panels .rule-form .wide {
+    grid-column: 1 / 3;
+}
+
+.viewer-panels .rule-form select,
+.viewer-panels .rule-form input {
+    min-width: 0;
+}
+
+.viewer-panels .settings-form {
+    display: grid;
+    gap: 4px 8px;
+    grid-template-columns: auto 1fr;
+    margin-top: 6px;
+}
+
+.viewer-panels .settings-form .wide {
+    grid-column: 1 / 3;
+}
+
+.viewer-panels .hint {
+    color: var(--muted);
+    margin: 4px 0;
+}
+
+.viewer-panels .problem-text {
+    color: var(--unhealthy);
+    margin: 4px 0;
+}
+
+/* ---- The list and the detail pane ---- */
+
+.viewer-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.viewer-list-wrap {
+    flex: 1 1 auto;
+    min-height: 120px;
+    position: relative;
+}
+
+.vlist {
+    background: var(--field);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    bottom: 0;
+    box-sizing: border-box;
+    font: 12.5px/20px "DejaVu Sans Mono", "Ubuntu Mono", Menlo, Consolas, monospace;
+    left: 0;
+    overflow: auto;
+    position: absolute;
+    right: 0;
+    top: 0;
+}
+
+.vlist:focus {
+    border-color: var(--accent);
+    outline: none;
+}
+
+.vlist .spacer {
+    min-width: 100%;
+    position: relative;
+}
+
+.vrow {
+    box-sizing: border-box;
+    color: #c8e6c9;
+    cursor: default;
+    height: 20px;
+    left: 0;
+    padding: 0 8px;
+    position: absolute;
+    right: 0;
+    white-space: pre;
+}
+
+.vrow:hover {
+    background: var(--hover);
+}
+
+.vrow.selected {
+    background: #26364f;
+}
+
+.vrow.found {
+    box-shadow: inset 3px 0 0 #ffca28;
+}
+
+.vrow span {
+    display: inline-block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: top;
+}
+
+.vrow .t {
+    color: var(--muted);
+    width: 104px;
+}
+
+.vrow .s {
+    width: 130px;
+}
+
+.vrow .l {
+    font-weight: 600;
+    width: 64px;
+}
+
+.vrow .o {
+    color: var(--dim);
+    width: 230px;
+}
+
+.vrow .g {
+    color: #90a4ae;
+    width: 200px;
+}
+
+.vrow .m {
+    overflow: visible;
+}
+
+.vrow.lv-trace,
+.vrow.lv-debug {
+    color: #9e9e9e;
+}
+
+.vrow.lv-notice .l {
+    color: #64b5f6;
+}
+
+.vrow.lv-warn {
+    color: #ffd54f;
+}
+
+.vrow.lv-error {
+    color: #ef5350;
+}
+
+.vrow.lv-critical,
+.vrow.lv-fatal {
+    color: #ff5252;
+    font-weight: 600;
+}
+
+.vrow .svc-0 { color: #4dd0e1; }
+.vrow .svc-1 { color: #ffd54f; }
+.vrow .svc-2 { color: #81c784; }
+.vrow .svc-3 { color: #f48fb1; }
+.vrow .svc-4 { color: #64b5f6; }
+.vrow .svc-5 { color: #ffb74d; }
+.vrow .svc-6 { color: #ce93d8; }
+.vrow .svc-7 { color: #ff8a65; }
+.vrow .svc-8 { color: #aed581; }
+.vrow .svc-9 { color: #4fc3f7; }
+
+.viewer .list-head {
+    color: var(--muted);
+    font: 12px/18px "DejaVu Sans Mono", "Ubuntu Mono", Menlo, Consolas, monospace;
+    padding: 0 9px;
+    white-space: pre;
+}
+
+.viewer .list-head span {
+    display: inline-block;
+}
+
+.viewer .back-to-end {
+    bottom: 12px;
+    position: absolute;
+    right: 24px;
+}
+
+.viewer .list-empty {
+    color: var(--muted);
+    left: 16px;
+    position: absolute;
+    top: 12px;
+}
+
+.viewer-detail {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    font-size: 13px;
+    max-height: 40%;
+    overflow: auto;
+    padding: 6px 10px;
+}
+
+.viewer-detail table {
+    border-collapse: collapse;
+}
+
+/* Keys are shown as the line spells them, not in the capitals of the page's other tables. */
+.viewer-detail th {
+    color: var(--dim);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: normal;
+    text-transform: none;
+    padding: 1px 12px 1px 0;
+    text-align: left;
+    vertical-align: top;
+    white-space: nowrap;
+}
+
+.viewer-detail td {
+    font-family: "DejaVu Sans Mono", "Ubuntu Mono", Menlo, Consolas, monospace;
+    padding: 1px 0;
+    word-break: break-all;
+}
+
+.viewer-detail td .name {
+    color: var(--dim);
+}
+
+.viewer-detail pre {
+    background: var(--field);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    color: #c8e6c9;
+    font: 12.5px/1.4 "DejaVu Sans Mono", "Ubuntu Mono", Menlo, Consolas, monospace;
+    margin: 6px 0 0;
+    padding: 6px 8px;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.viewer-detail .detail-head {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.viewer-detail .detail-head h3 {
+    font-size: 13px;
+    margin: 0;
+}
+
+/* ---- Menus and small forms over the view ---- */
+
+.viewer-menu,
+.viewer-pop {
+    background: #2b2b2b;
+    border: 1px solid var(--control-line);
+    border-radius: 4px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+    font-size: 13px;
+    position: fixed;
+    z-index: 30;
+}
+
+.viewer-menu {
+    max-height: 70vh;
+    max-width: 520px;
+    min-width: 260px;
+    overflow-y: auto;
+    padding: 4px 0;
+}
+
+.viewer-menu .entry {
+    background: none;
+    border: 0;
+    color: var(--text);
+    cursor: pointer;
+    display: block;
+    font: inherit;
+    padding: 4px 14px;
+    text-align: left;
+    width: 100%;
+}
+
+.viewer-menu .entry:hover:not(:disabled) {
+    background: var(--accent);
+    color: var(--accent-text);
+}
+
+.viewer-menu .entry:disabled {
+    color: var(--muted);
+    cursor: default;
+}
+
+.viewer-menu .heading {
+    color: var(--muted);
+    padding: 6px 14px 2px;
+}
+
+.viewer-menu .inline {
+    align-items: center;
+    display: flex;
+    gap: 4px;
+    padding: 2px 14px;
+}
+
+.viewer-menu .inline .label {
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.viewer-menu hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+    margin: 4px 0;
+}
+
+.viewer-pop {
+    padding: 10px 12px;
+}
+
+.viewer-pop .pop-row {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.viewer-pop label.check {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    padding: 1px 0;
+    white-space: nowrap;
+}
+
+.viewer-pop .read-list {
+    max-height: 50vh;
+    overflow-y: auto;
+}
+
+.viewer .progress {
+    background: var(--line);
+    border-radius: 2px;
+    display: inline-block;
+    height: 6px;
+    margin-left: 6px;
+    overflow: hidden;
+    vertical-align: middle;
+    width: 80px;
+}
+
+.viewer .progress span {
+    background: var(--accent);
+    display: block;
+    height: 100%;
+}
+
+/* ---- The event view ---- */
+
+.viewer-events {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+}
+
+.viewer-events .events-query {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.viewer-events .events-lists {
+    display: flex;
+    flex: 1 1 auto;
+    gap: 8px;
+    min-height: 0;
+}
+
+.viewer-events .events-side {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.viewer-events .events-side.matches {
+    flex: 0 0 38%;
+}
+
+.viewer-events .events-side.context {
+    flex: 1 1 auto;
+}
+
+.viewer-events .events-side h3 {
+    align-items: center;
+    display: flex;
+    font-size: 13px;
+    gap: 6px;
+    margin: 0;
+}
+
+.vrow .d {
+    color: #90a4ae;
+    text-align: right;
+    width: 84px;
+}
+
+.vrow.anchor {
+    background: #3a3220;
+}
+
+.vrow.gap {
+    color: var(--muted);
+    font-style: italic;
+}

@@ -36,6 +36,11 @@ constexpr int first_year = 1;
 constexpr int last_year = 9999;
 // Below 2^63, so a number smaller than this fits std::int64_t.
 constexpr double largest_whole_double = 9.2e18;
+// syslog's priorities, which journald keeps as PRIORITY: emerg to debug.
+constexpr std::int64_t highest_priority = 0;
+constexpr std::int64_t lowest_priority = 7;
+// The manager names each service's cgroup task_<ProcessName>, and its own task_pm.
+constexpr std::string_view task_prefix = "task_";
 
 // What Python's str.strip() removes in ASCII: the blanks, and the separators U+001C to U+001F.
 bool IsAsciiSpace(char32_t c)
@@ -548,6 +553,18 @@ std::optional<int> PidOf(const config_section::ConfigValue& entry)
     return static_cast<int>(pid);
 }
 
+std::optional<int> PriorityOf(const config_section::ConfigValue& entry)
+{
+    const config_section::ConfigValue* value = config_section::FindValue(entry, "PRIORITY");
+    std::int64_t priority = 0;
+    if (value == nullptr || !PythonInt(*value, priority) || priority < highest_priority || priority > lowest_priority)
+    {
+        return std::nullopt;
+    }
+
+    return static_cast<int>(priority);
+}
+
 // fkYAML reads JSON as the YAML it is. It also takes a flow mapping without its closing brace, which JSON does not, so
 // the line must end with one. It takes a few other lines that are not JSON, such as a value without quotes;
 // journalctl writes none of them.
@@ -570,6 +587,8 @@ bool ReadEntry(std::string_view line, JournalEntry& out)
     const config_section::ConfigValue* realtime = config_section::FindValue(entry, "__REALTIME_TIMESTAMP");
     std::int64_t micros = 0;
     read.realtimeUs = realtime != nullptr && PythonInt(*realtime, micros) ? micros : 0;
+    read.priority = PriorityOf(entry);
+    read.cgroup = TextOr(entry, "_SYSTEMD_CGROUP", "");
     out = std::move(read);
     return true;
 }
@@ -623,6 +642,8 @@ std::string_view KindWord(journal_server::TargetKind kind)
         return "service";
     case journal_server::TargetKind::Pid:
         return "pid";
+    case journal_server::TargetKind::Services:
+        return "services";
     }
 
     return "manager";
@@ -677,6 +698,18 @@ std::vector<JournalEntry> ParseJournalJson(std::string_view text)
     }
 
     return entries;
+}
+
+std::optional<std::string> ServiceOfCgroup(std::string_view cgroup)
+{
+    const std::size_t slash = cgroup.rfind('/');
+    const std::string_view leaf = slash == std::string_view::npos ? cgroup : cgroup.substr(slash + 1);
+    if (leaf.size() <= task_prefix.size() || leaf.substr(0, task_prefix.size()) != task_prefix)
+    {
+        return std::nullopt;
+    }
+
+    return std::string{leaf.substr(task_prefix.size())};
 }
 
 std::vector<journal_server::ServiceCgroup> ParseMembers(std::string_view payload)

@@ -5,8 +5,11 @@
 #include "ServiceRegistry.hpp"
 #include "StatusTable.hpp"
 
+#include <algorithm>
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -35,6 +38,7 @@ enum class QueryCode
     UnknownKind,
     NoService,
     BadPid,
+    BadServiceList,
     BadLines,
 };
 
@@ -53,6 +57,12 @@ bool ReadWholeNumber(std::string_view text, int& out)
 
     const std::from_chars_result read = std::from_chars(text.data(), text.data() + text.size(), out);
     return read.ec == std::errc{} && read.ptr == text.data() + text.size();
+}
+
+// Names separated by single commas, such as "alpha,beta,pm": none of them empty. The journal server checks each name.
+bool IsNameList(std::string_view list)
+{
+    return !list.empty() && list.front() != ',' && list.back() != ',' && list.find(",,") == std::string_view::npos;
 }
 
 QueryCode ReadJournalQuery(const HttpRequest& request, journal_server::JournalRequest& out)
@@ -85,12 +95,23 @@ QueryCode ReadJournalQuery(const HttpRequest& request, journal_server::JournalRe
         read.kind = journal_server::TargetKind::Pid;
         read.value = std::to_string(pid);
     }
+    else if (kind == "services")
+    {
+        if (!IsNameList(value))
+        {
+            return QueryCode::BadServiceList;
+        }
+
+        read.kind = journal_server::TargetKind::Services;
+        read.value = value;
+    }
     else
     {
         return QueryCode::UnknownKind;
     }
 
-    // Without lines, the server's default; it reads at least 1 and at most journal_server::max_lines.
+    // Without lines, the server's default; it reads at least 1 and at most journal_server::max_lines, or
+    // journal_server::max_services_lines for services.
     const std::string lines = QueryValue(request, "lines");
     if (!lines.empty() && !ReadWholeNumber(lines, read.lines))
     {
@@ -109,11 +130,13 @@ std::string_view QueryProblem(QueryCode code)
     case QueryCode::Ok:
         return "";
     case QueryCode::UnknownKind:
-        return "Say whose journal to read: kind is manager, service or pid.";
+        return "Say whose journal to read: kind is manager, service, pid or services.";
     case QueryCode::NoService:
         return "A service's journal needs the service's name as value.";
     case QueryCode::BadPid:
         return "A process's journal needs its pid as value: a whole number above 0.";
+    case QueryCode::BadServiceList:
+        return "The services' journal needs their names as value, separated by single commas, such as alpha,beta,pm.";
     case QueryCode::BadLines:
         return "lines is the number of entries to read: a whole number.";
     }
@@ -213,24 +236,73 @@ std::string EntryJson(const journal_client::JournalEntry& entry)
     return object.Text();
 }
 
-// The entries, and the cursor to read on from: the newest entry's, or the one asked after when none came.
-std::string JournalJson(const std::vector<journal_client::JournalEntry>& entries, const std::string& afterCursor)
+// The cursor to read on from: the newest entry's, or the one asked after when none came.
+std::string NewestCursor(const std::vector<journal_client::JournalEntry>& entries, const std::string& afterCursor)
 {
-    std::string list{"["};
     std::string newest = afterCursor;
     for (const journal_client::JournalEntry& entry : entries)
     {
-        list += (list.size() > 1 ? "," : "") + EntryJson(entry);
         if (!entry.cursor.empty())
         {
             newest = entry.cursor;
         }
     }
+
+    return newest;
+}
+
+// The entries, and the cursor to read on from.
+std::string JournalJson(const std::vector<journal_client::JournalEntry>& entries, const std::string& afterCursor)
+{
+    std::string list{"["};
+    for (const journal_client::JournalEntry& entry : entries)
+    {
+        list += (list.size() > 1 ? "," : "") + EntryJson(entry);
+    }
     list += "]";
 
     service_registry::JsonObject object{};
     object.AddJson("entries", list);
-    object.AddText("cursor", newest);
+    object.AddText("cursor", NewestCursor(entries, afterCursor));
+    return object.Text();
+}
+
+// An entry of a services read, with whose it is: the service, "pm" for the manager, or null. It has no text and no
+// cursor, as such an answer holds up to journal_server::max_services_lines entries and the page reads on from the
+// answer's cursor.
+std::string ServicesEntryJson(const journal_client::JournalEntry& entry)
+{
+    const std::optional<std::string> service = journal_client::ServiceOfCgroup(entry.cgroup);
+    service_registry::JsonObject object{};
+    object.AddJson("service", service.has_value() ? service_registry::JsonString(*service) : std::string{null_json});
+    object.AddJson("pid", NumberOrNull(entry.pid.has_value(), entry.pid.value_or(0)));
+    object.AddJson("timeUs", NumberOrNull(entry.realtimeUs != 0, entry.realtimeUs));
+    object.AddJson("priority", NumberOrNull(entry.priority.has_value(), entry.priority.value_or(0)));
+    object.AddText("message", entry.message);
+    return object.Text();
+}
+
+// The answer to a services read. full: it holds as many entries as were asked for, so more may be waiting and the page
+// asks again at once.
+std::string ServicesJson(const std::vector<journal_client::JournalEntry>& entries, const std::string& afterCursor,
+                         int linesAsked)
+{
+    std::string list{"["};
+    for (const journal_client::JournalEntry& entry : entries)
+    {
+        if (list.size() > 1)
+        {
+            list += ',';
+        }
+
+        list += ServicesEntryJson(entry);
+    }
+    list += "]";
+
+    service_registry::JsonObject object{};
+    object.AddJson("entries", list);
+    object.AddText("cursor", NewestCursor(entries, afterCursor));
+    object.AddFlag("full", entries.size() == static_cast<std::size_t>(linesAsked));
     return object.Text();
 }
 
@@ -295,7 +367,16 @@ void AddLogArea(HttpServer& server, const journal_client::JournalClient& journal
                 return;
             }
 
-            AnswerJson(response, ok, JournalJson(journal_client::ParseJournalJson(out), read.afterCursor));
+            const std::vector<journal_client::JournalEntry> entries = journal_client::ParseJournalJson(out);
+            if (read.kind == journal_server::TargetKind::Services)
+            {
+                // The line count the journal server used.
+                const int linesAsked = std::clamp(read.lines, 1, journal_server::max_services_lines);
+                AnswerJson(response, ok, ServicesJson(entries, read.afterCursor, linesAsked));
+                return;
+            }
+
+            AnswerJson(response, ok, JournalJson(entries, read.afterCursor));
         });
 
     server.Handle(Method::Get, "/api/unit-status", [&journal](const HttpRequest&, HttpResponse& response)

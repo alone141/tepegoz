@@ -288,10 +288,11 @@ A REQ or DEALER client sends one of the requests below, and gets `["ok", output]
 
 | Request | Runs on the manager's machine |
 |---|---|
-| `["version"]` | Nothing; answers `2` (version 1 had no `members`) |
+| `["version"]` | Nothing; answers `3` (version 1 had no `members`, version 2 no `services`) |
 | `["journal", "manager", "", lines, cursor]` | `journalctl -u <the manager's unit>`, or `_PID=<the manager's pid>` outside a unit |
 | `["journal", "service", NAME, lines, cursor]` | `journalctl _SYSTEMD_CGROUP=<the manager's cgroup>/task_NAME` |
 | `["journal", "pid", PID, lines, cursor]` | `journalctl _PID=PID` |
+| `["journal", "services", "NAME,NAME,...", lines, cursor]` | One `journalctl` with `_SYSTEMD_CGROUP=<the manager's cgroup>/task_NAME` for each NAME; `pm` is the manager's own `task_pm` |
 | `["unit-status"]` | `systemctl status <the manager's unit> --no-pager -l -n 0` |
 | `["members"]` | Nothing; reads `cgroup.procs` of every `task_<name>` next to `task_pm`, then `/proc/<pid>` |
 
@@ -315,12 +316,18 @@ How a journal read runs:
 - **Without a cursor:** journalctl prints the newest `lines` entries.
 - **With a cursor:** it prints the first `lines` entries after the cursor. The GUI sends the `__CURSOR` of the
   last entry it has, so it gets every new entry exactly once.
+- **Several services (`services`):** the web page's log viewer reads 1 to 256 services, and `pm` for the manager,
+  in one read. journalctl ORs the matches of one field, so the entries come merged in time order, with one cursor.
+  The read takes up to 10,000 lines, so a viewer that has fallen behind catches up in a few reads, and adds
+  `--output-fields=MESSAGE,PRIORITY,_PID,_SYSTEMD_CGROUP` to keep the answer small; journalctl still writes
+  `__CURSOR`, the two timestamps and `_BOOT_ID` for each entry. An empty name, a bad one, or more than 256 are
+  refused.
 
 How the server runs the program:
-- **Arguments:** built from a fixed list. Every value is checked first: the service name, the pid, the cursor, and
-  a line count of digits only, which is then clamped to 1–1000.
-- **Running:** with `posix_spawnp` and no shell. The program gets at most 5 s and 4 MB of output, and is killed
-  when the server stops.
+- **Arguments:** built from a fixed list. Every value is checked first: the service names, the pid, the cursor,
+  and a line count of digits only, which is then clamped to 1–1000, or 1–10,000 for `services`.
+- **Running:** with `posix_spawnp` and no shell. The program gets at most 5 s and 4 MB of output (16 MB for
+  `services`, as 10,000 entries take about 5 MB), and is killed when the server stops.
 - **The manager's unit and cgroup:** found from the cgroup that `ProcessGroupBuilder` found at start-up.
 
 ### Service registry (port 6671)
@@ -637,7 +644,7 @@ The service registry has a worker of its own, so a registry that does not answer
 | `logger_tests` | 13 | Levels, files, rotation, journald prefixes |
 | `network_manager_tests` | 35 | Routing, identities, status and events |
 | `gpu_monitor_tests` | 27 | NVML stand-in: sampling, process lists, stuck calls |
-| `journal_server_tests` | 42 | Argument building, the request protocol, stand-in `journalctl` scripts, cgroup listing |
+| `journal_server_tests` | 53 | Argument building, the request protocol, stand-in `journalctl` scripts, cgroup listing |
 | `test_service_tests` | 10 | The TestServices helpers |
 | `status_table_tests` | 22 | The `status` table: columns, CPU figures, header, colours, the restart-to-apply mark |
 | `command_watch_tests` | 17 | Following start, stop, restart and disable, for one service and for all |

@@ -1,9 +1,10 @@
 """Journal reads through the manager's journal server, so a GUI on another machine shows the logs too. No Qt.
 
 The manager answers on port 6670 with what journalctl and systemctl print, and its cgroups hold, on its own machine:
-  ["version"]                                     -> ["ok", "2"]
+  ["version"]                                     -> ["ok", "3"]
   ["journal", kind, value, lines, after_cursor]   -> ["ok", <journalctl -o json lines>] or ["error", text]
         kind: manager | service (value: its ProcessName) | pid (value: the pid)
+              | services (version 3, for the web page's Viewer: value "a,b,pm", several services merged, pm the manager)
   ["unit-status"]                                 -> ["ok", <systemctl status text>] or ["error", text]
   ["members"] (version 2)                         -> ["ok", <the processes in each task_<name> cgroup>] or ["error", text]
         one line "cgroup\\t<name>" per cgroup, then "pid\\t<name>\\t<pid>\\t<rss bytes>\\t<comm>\\t<cmdline>" per process
